@@ -64,6 +64,7 @@ from .time_utils import (
     cache_expire_at,
     latest_mid_fcst_base,
     latest_mid_fcst_time,
+    mid_fcst_publish_hours,
 )
 from .timeline import pivot_forecast_items
 
@@ -131,6 +132,7 @@ __all__ = [
     "latest_mid_fcst_time",
     "load_local_env",
     "make_cache_key",
+    "mid_fcst_publish_hours",
     "next_page_no",
     "normalize_location",
     "env_names_for_gateway",

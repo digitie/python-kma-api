@@ -208,7 +208,7 @@ asyncio.run(main())
 
 ## 중기예보 helper
 
-중기예보는 `MidFcstInfoService` 호출과 row parsing까지만 책임집니다. `reg_id`는 단기예보 `nx`/`ny`와 다른 KMA 중기예보 권역 코드이며, `kma`는 임의 매핑을 추측하지 않습니다. `tm_fc`를 생략하면 06:00/18:00 발표와 10분 조회 지연을 반영한 최신 `tmFc`를 사용합니다.
+중기예보는 `MidFcstInfoService` 호출과 row parsing까지만 책임집니다. `reg_id`는 단기예보 `nx`/`ny`와 다른 KMA 중기예보 권역 코드이며, `kma`는 임의 매핑을 추측하지 않습니다. `tm_fc`를 생략하면 발표 시각(2026-11-26까지 06:00·18:00, 2026-11-27부터 18:00 1회, `mid_fcst_publish_hours()`)과 10분 조회 지연을 반영한 최신 `tmFc`를 사용합니다.
 
 ```python
 from kma import DataGoKrClient

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from kma.time_utils import (
     KST,
@@ -10,6 +10,7 @@ from kma.time_utils import (
     latest_ultra_srt_fcst_base,
     latest_ultra_srt_ncst_base,
     latest_vilage_base,
+    mid_fcst_publish_hours,
     parse_kma_datetime,
 )
 
@@ -57,6 +58,33 @@ def test_latest_mid_fcst_base_waits_until_release_delay() -> None:
         "0600",
     )
     assert latest_mid_fcst_time(datetime(2026, 5, 1, 18, 15, tzinfo=KST)) == "202605011800"
+
+
+def test_mid_fcst_is_issued_once_at_18_from_2026_11_27() -> None:
+    # data.go.kr 「기상청_중기예보 조회서비스」: "2026.11.26. 이후 18시 1회 발표". 11-26 06시가
+    # 마지막 06시 발표이고 11-27부터 tmFc=…0600은 빈 결과다.
+    assert mid_fcst_publish_hours(date(2026, 11, 26)) == (6, 18)
+    assert mid_fcst_publish_hours(date(2026, 11, 27)) == (18,)
+    assert latest_mid_fcst_time(datetime(2026, 11, 26, 6, 15, tzinfo=KST)) == "202611260600"
+    assert latest_mid_fcst_time(datetime(2026, 11, 26, 18, 15, tzinfo=KST)) == "202611261800"
+    # 11-27 낮에는 06시 발표가 없으므로 전날 18시를 고른다.
+    assert latest_mid_fcst_time(datetime(2026, 11, 27, 6, 15, tzinfo=KST)) == "202611261800"
+    assert latest_mid_fcst_time(datetime(2026, 11, 30, 18, 5, tzinfo=KST)) == "202611291800"
+    assert latest_mid_fcst_time(datetime(2026, 11, 30, 18, 10, tzinfo=KST)) == "202611301800"
+    assert latest_mid_fcst_base(datetime(2026, 12, 1, 0, 5, tzinfo=KST)) == ("20261130", "1800")
+
+
+def test_mid_fcst_cache_expires_at_the_next_issuance_on_either_schedule() -> None:
+    assert cache_expire_at("getMidLandFcst", "20261126", "0600").isoformat() == (
+        "2026-11-26T18:10:00+09:00"
+    )
+    # 11-26 18시 다음은 11-27 06시가 아니라 11-27 18시다.
+    assert cache_expire_at("getMidTa", "20261126", "1800").isoformat() == (
+        "2026-11-27T18:10:00+09:00"
+    )
+    assert cache_expire_at("getMidFcst", "20261129", "1800").isoformat() == (
+        "2026-11-30T18:10:00+09:00"
+    )
 
 
 def test_base_available_at_and_cache_expire_at_follow_endpoint_schedule() -> None:

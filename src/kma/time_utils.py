@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from .enums import KmaEndpoint, enum_value
 
 KST = timezone(timedelta(hours=9))
 VILAGE_PUBLISH_HOURS = (2, 5, 8, 11, 14, 17, 20, 23)
-MID_FCST_PUBLISH_HOURS = (6, 18)
+#: 중기예보 정기 발표 시각. data.go.kr 「기상청_중기예보 조회서비스」는 "2026.11.26. 이후 18시 1회
+#: 발표"로 바뀌었다(그 전에는 06·18시 2회). 2026-11-26 06시 발표가 마지막 06시 발표이고,
+#: 2026-11-27부터 `tmFc=…0600`은 빈 결과다.
+MID_FCST_PUBLISH_HOURS = (18,)
+#: 2026-11-26까지의 발표 시각(06·18시 2회).
+MID_FCST_LEGACY_PUBLISH_HOURS = (6, 18)
+#: 18시 1회 발표만 있는 첫 날짜(KST).
+MID_FCST_SINGLE_ISSUE_SINCE = date(2026, 11, 27)
 ULTRA_SRT_NCST_DELAY = timedelta(minutes=40)
 ULTRA_SRT_FCST_DELAY = timedelta(minutes=15)
 VILAGE_FCST_DELAY = timedelta(minutes=10)
@@ -70,10 +77,39 @@ def latest_vilage_base(when: datetime | None = None) -> tuple[str, str]:
     return _latest_base_for_hours(when, VILAGE_PUBLISH_HOURS, delay=VILAGE_FCST_DELAY)
 
 
-def latest_mid_fcst_base(when: datetime | None = None) -> tuple[str, str]:
-    """중기예보 `tmFc`에 사용할 수 있는 최신 발표 기준시각을 반환합니다."""
+def mid_fcst_publish_hours(day: date) -> tuple[int, ...]:
+    """그 날짜(KST)의 중기예보 정기 발표 시각을 반환합니다.
 
-    return _latest_base_for_hours(when, MID_FCST_PUBLISH_HOURS, delay=MID_FCST_DELAY)
+    2026-11-26까지는 06·18시, 2026-11-27부터는 18시뿐입니다(`MID_FCST_SINGLE_ISSUE_SINCE`).
+    """
+
+    if day >= MID_FCST_SINGLE_ISSUE_SINCE:
+        return MID_FCST_PUBLISH_HOURS
+    return MID_FCST_LEGACY_PUBLISH_HOURS
+
+
+def latest_mid_fcst_base(when: datetime | None = None) -> tuple[str, str]:
+    """중기예보 `tmFc`에 사용할 수 있는 최신 발표 기준시각을 반환합니다.
+
+    발표 시각은 날짜마다 `mid_fcst_publish_hours()`를 따릅니다. 2026-11-27 이후 18시 10분 전이면
+    전날 18시 발표를 고릅니다.
+    """
+
+    cutoff = as_kst(when) - MID_FCST_DELAY
+    day = cutoff.date()
+    for _ in range(2):
+        usable = [
+            candidate
+            for candidate in (
+                datetime(day.year, day.month, day.day, hour, tzinfo=KST)
+                for hour in mid_fcst_publish_hours(day)
+            )
+            if candidate <= cutoff
+        ]
+        if usable:
+            return format_base(max(usable))
+        day -= timedelta(days=1)
+    raise AssertionError("중기예보 발표 시각은 매일 하나 이상이다")
 
 
 def latest_mid_fcst_time(when: datetime | None = None) -> str:
@@ -158,8 +194,19 @@ def _next_publish_at(endpoint: str | KmaEndpoint, base_at: datetime) -> datetime
     if endpoint_code == KmaEndpoint.VILAGE_FCST.value:
         return _next_publish_from_hours(base_at, VILAGE_PUBLISH_HOURS)
     if endpoint_code in _MID_FCST_OPERATIONS:
-        return _next_publish_from_hours(base_at, MID_FCST_PUBLISH_HOURS)
+        return _next_mid_publish_at(base_at)
     raise ValueError(f"unsupported endpoint schedule: {endpoint_code}")
+
+
+def _next_mid_publish_at(base_at: datetime) -> datetime:
+    day = base_at.date()
+    for _ in range(2):
+        for hour in mid_fcst_publish_hours(day):
+            candidate = datetime(day.year, day.month, day.day, hour, tzinfo=KST)
+            if candidate > base_at:
+                return candidate
+        day += timedelta(days=1)
+    raise AssertionError("중기예보 발표 시각은 매일 하나 이상이다")
 
 
 def _next_hourly_publish_at(base_at: datetime, *, minute: int) -> datetime:
