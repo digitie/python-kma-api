@@ -84,7 +84,7 @@ UI나 디버그 도구에서는 `api_catalog()`를 사용합니다. 이 함수�
 | `LivingWthrIdxServiceV4/*` | `sensible_temperature_index()`, `uv_index()`, `air_diffusion_index()` |
 | `EqkInfoService/*` | `earthquake_info()`, `earthquake_message()`, `earthquake_message_list()`, `tsunami_message()`, `tsunami_message_list()` |
 
-중기예보 helper의 `tm_fc`는 직접 지정할 수 있고, 생략하면 `latest_mid_fcst_time()`으로 06:00/18:00 발표와 10분 조회 지연을 반영한 최신 `tmFc`를 선택합니다.
+중기예보 helper의 `tm_fc`는 직접 지정할 수 있고, 생략하면 `latest_mid_fcst_time()`으로 발표 시각(2026-11-26까지 06:00·18:00, 2026-11-27부터 18:00 1회)과 10분 조회 지연을 반영한 최신 `tmFc`를 선택합니다.
 
 ## data.go.kr 해수욕장 날씨 helper 6개
 

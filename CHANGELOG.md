@@ -1,5 +1,10 @@
 # 변경 이력
 
+## 2026-11-30 — 중기예보 18시 1회 발표
+
+- data.go.kr 「기상청_중기예보 조회서비스」가 "2026.11.26. 이후 18시 1회 발표"로 바뀌었다. `latest_mid_fcst_base()`/`latest_mid_fcst_time()`은 2026-11-27부터 18시 발표만 고르고(그 전 낮에는 전날 18시), `cache_expire_at()`의 다음 발표도 같은 일정을 따른다. 2026-11-26까지는 기존 06·18시 2회 그대로다.
+- 날짜별 발표 시각 `mid_fcst_publish_hours()`를 공개한다. `MID_FCST_PUBLISH_HOURS`는 현재 일정 `(18,)`이고, 이전 일정은 `MID_FCST_LEGACY_PUBLISH_HOURS`다.
+
 ## 2026-11-15 — 초당 호출 한도 23의 제한된 복구
 
 - JSON/XML `resultCode=23`을 HTTP 429와 같은 `rate_limit`·`retryable=True`로 분류한다. 작은 표준 오류 envelope만 기존 HTTP 재시도 예산으로 복구하며 각 시도에 공통 TPS와 백오프·`Retry-After`를 적용한다.
