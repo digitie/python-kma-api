@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import warnings
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
@@ -34,11 +36,15 @@ class _Response:
 
 
 class _Session:
-    def __init__(self, rows: list[dict[str, Any]]) -> None:
+    def __init__(self, rows: list[dict[str, Any]], *, complete: bool = False) -> None:
+        body: dict[str, Any] = {"items": {"item": rows}}
+        if complete:
+            # 한 페이지에 원천의 모든 행이 들어 있는 완결 응답.
+            body.update({"pageNo": 1, "numOfRows": max(1, len(rows)), "totalCount": len(rows)})
         self.payload = {
             "response": {
                 "header": {"resultCode": "00", "resultMsg": "NORMAL_SERVICE"},
-                "body": {"items": {"item": rows}},
+                "body": body,
             }
         }
 
@@ -86,8 +92,10 @@ CALLS: dict[str, Call] = {
 }
 
 
-async def _call(endpoint: str, rows: list[dict[str, Any]], *, mode: str = "raise") -> Any:
-    session = _Session(rows)
+async def _call(
+    endpoint: str, rows: list[dict[str, Any]], *, mode: str = "raise", complete: bool = False
+) -> Any:
+    session = _Session(rows, complete=complete)
     kma_client = KmaClient("decoded-key", session=session, schema_drift=mode)  # type: ignore[arg-type]
     data_client = DataGoKrClient(
         "decoded-key",
@@ -111,8 +119,93 @@ def test_live_key_sets_match_current_schema(endpoint: str) -> None:
 
 @pytest.mark.parametrize("endpoint", sorted(SAMPLES))
 async def test_live_sample_rows_parse_without_drift(endpoint: str) -> None:
-    result = await _call(endpoint, [dict(SAMPLES[endpoint]["sample_row"])])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", KmaSchemaDriftWarning)
+        result = await _call(endpoint, _live_rows(endpoint), complete=True)
     assert result is not None
+
+
+def _live_rows(endpoint: str, rename: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """실측 표본 행을 실측 category 코드마다 한 행씩 펼친다(코드 이름은 바꿀 수 있다)."""
+
+    sample = SAMPLES[endpoint]
+    codes = sample.get("category_counts")
+    if not codes:
+        return [dict(sample["sample_row"])]
+    rename = rename or {}
+    return [{**sample["sample_row"], "category": rename.get(code, code)} for code in codes]
+
+
+# 2021-06 단기예보 개편의 반대 방향(새 코드 → 옛 코드)으로 이름만 바꾼 표본.
+_LEGACY_VILAGE_CODES = {"TMP": "T3H", "PCP": "R06", "SNO": "S06"}
+
+
+@pytest.mark.parametrize(
+    "endpoint", ["getVilageFcst", "BeachInfoservice/getVilageFcstBeach"]
+)
+async def test_renamed_forecast_codes_warn_on_complete_response(endpoint: str) -> None:
+    rows = _live_rows(endpoint, _LEGACY_VILAGE_CODES)
+    with pytest.warns(KmaSchemaDriftWarning, match="TMP, PCP, SNO; 처음 보는 코드: R06, S06, T3H"):
+        await _call(endpoint, rows, complete=True)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "getUltraSrtFcst",
+        "getVilageFcst",
+        "BeachInfoservice/getUltraSrtFcstBeach",
+        "BeachInfoservice/getVilageFcstBeach",
+    ],
+)
+async def test_forecast_with_no_known_category_code_raises(endpoint: str) -> None:
+    """코드가 전부 바뀌면(T3H→TMP 같은 개편) 키 검사로는 못 잡으므로 코드로 실패한다."""
+
+    codes = SAMPLES[endpoint]["category_counts"]
+    rows = _live_rows(endpoint, {code: f"{code}X" for code in codes})
+    with pytest.raises(KmaSchemaDriftError, match="#category"):
+        await _call(endpoint, rows, complete=True)
+
+
+async def test_nowcast_requires_t1h_even_when_other_codes_are_present() -> None:
+    rows = [row for row in _live_rows("getUltraSrtNcst") if row["category"] != "T1H"]
+    with pytest.raises(KmaSchemaDriftError, match=r"category_codes\(T1H\)"):
+        await _call("getUltraSrtNcst", rows, complete=True)
+
+
+async def test_nowcast_missing_other_code_warns() -> None:
+    rows = [row for row in _live_rows("getUltraSrtNcst") if row["category"] != "REH"]
+    with pytest.warns(KmaSchemaDriftWarning, match="REH"):
+        snapshot = await _call("getUltraSrtNcst", rows, complete=True)
+    assert snapshot.humidity is None
+
+
+async def test_warning_points_at_public_method_caller_for_both_clients() -> None:
+    nowcast = [row for row in _live_rows("getUltraSrtNcst") if row["category"] != "REH"]
+    beach = _live_rows("BeachInfoservice/getVilageFcstBeach", _LEGACY_VILAGE_CODES)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        session = _Session(nowcast, complete=True)
+        await KmaClient("decoded-key", session=session).now(nx=60, ny=127)
+        session = _Session(beach, complete=True)
+        await DataGoKrClient("decoded-key", session=session).beach_forecast(beach_num=1)
+    drift = [w for w in caught if issubclass(w.category, KmaSchemaDriftWarning)]
+    assert len(drift) == 2
+    assert {Path(w.filename).name for w in drift} == {Path(__file__).name}
+
+
+async def test_every_drift_is_logged_in_both_modes(caplog: pytest.LogCaptureFixture) -> None:
+    row = dict(SAMPLES["BeachInfoservice/getTideInfoBeach"]["sample_row"])
+    row["tideLevelNew"] = row.pop("tilevel")
+    caplog.set_level(logging.WARNING, logger="kma")
+    with pytest.raises(KmaSchemaDriftError):
+        await _call("BeachInfoservice/getTideInfoBeach", [row])
+    for _ in range(2):
+        with pytest.warns(KmaSchemaDriftWarning):
+            await _call("BeachInfoservice/getTideInfoBeach", [row], mode="warn")
+    records = [r for r in caplog.records if r.name == "kma" and "tilevel" in r.getMessage()]
+    assert len(records) == 3
+    assert all(str(row["tideLevelNew"]) not in r.getMessage() for r in records)
 
 
 async def test_renamed_value_key_raises_instead_of_silent_none() -> None:
@@ -139,7 +232,7 @@ async def test_forecast_value_key_rename_raises() -> None:
         await _call("getVilageFcst", [row])
 
 
-async def test_nowcast_category_code_change_raises_but_sparse_category_does_not() -> None:
+async def test_nowcast_code_change_raises_sparse_partial_passes() -> None:
     base = dict(SAMPLES["getUltraSrtNcst"]["sample_row"])
     sparse = [{**base, "category": "T1H", "obsrValue": "3.2"}]
     snapshot = await _call("getUltraSrtNcst", sparse)

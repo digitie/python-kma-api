@@ -4,6 +4,8 @@
 
 - 타입 endpoint 16개가 응답마다 "모델 필드 → 원천 alias" 표로 형식 변경을 검사한다. 원천이 보내던 필드가 모든 행에서 키째로 사라지면 조용히 `None`을 채우지 않고 `KmaSchemaDriftError`(`KmaParseError` 하위, `retryable=False`)를 낸다. 값이 빈 것·희소 필드·새 키 추가는 실패가 아니다.
 - 초단기실황은 읽는 category 코드가 하나도 없으면(코드 체계 변경) 실패한다. 중기예보는 일차 번호가 바뀌는 키 묶음(`wf*`·`rnSt*`·`taMin*`·`taMax*`·`wh*`) 중 하나만 있으면 된다.
+- 초단기예보·단기예보·해수욕장 예보도 category 코드 표를 본다: 읽는 코드가 하나도 없으면 실패, 완결 응답에서 늘 오던 코드가 빠지면 경고. 초단기실황은 T1H가 없으면 실패하고 나머지 코드가 빠지면 경고한다.
+- 형식 변경은 매번 `logging.getLogger("kma")` WARNING으로도 남는다(값 없음). 경고 위치는 두 클라이언트 모두 공개 메서드의 호출자다.
 - `KmaClient`/`DataGoKrClient`에 `schema_drift="raise"|"warn"`(기본 raise)을 더한다. 2026-12-02 실제 응답 표본 16개 endpoint를 `tests/data/`에 남겼다.
 
 ## 2026-11-30 — 중기예보 18시 1회 발표

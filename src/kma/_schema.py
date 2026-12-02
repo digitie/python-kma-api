@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import logging
 import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -80,6 +81,21 @@ def find_missing_fields(
     )
 
 
+#: 형식 변경은 ``warnings``(기본 필터는 같은 위치 경고를 한 번만 보여 준다)와 별도로
+#: 이 logger에 매번 남긴다. 장기 수집기는 이 logger를 수집하면 된다.
+logger = logging.getLogger("kma")
+
+#: ``warnings.warn``이 가리킬 frame. 헬퍼(1) → 검사 함수(2) → 클라이언트
+#: ``_check_drift``(3) → 공개 메서드(4) → 그 메서드를 부른 곳(5). ``KmaClient``와
+#: ``DataGoKrClient`` 모두 ``_check_drift``를 거쳐 같은 깊이를 쓴다.
+WARN_STACKLEVEL = 5
+
+
+def _emit_warning(message: str) -> None:
+    logger.warning(message)
+    warnings.warn(message, KmaSchemaDriftWarning, stacklevel=WARN_STACKLEVEL)
+
+
 def report_schema_drift(
     endpoint: str,
     missing: tuple[tuple[str, tuple[str, ...]], ...],
@@ -87,10 +103,13 @@ def report_schema_drift(
     *,
     mode: SchemaDriftMode,
 ) -> None:
+    """형식 변경을 logger에 남기고, 모드에 따라 예외 또는 경고를 낸다(값은 싣지 않는다)."""
+
     error = KmaSchemaDriftError(endpoint, missing, tuple(sorted(unexpected))[:_MAX_UNEXPECTED_KEYS])
     if mode == "warn":
-        warnings.warn(str(error), KmaSchemaDriftWarning, stacklevel=4)
+        _emit_warning(str(error))
         return
+    logger.warning(str(error))
     raise error
 
 
@@ -109,6 +128,81 @@ def check_schema_drift(
         return
     unexpected = {str(key) for row in rows for key in row} - resolved.known_keys()
     report_schema_drift(endpoint, missing, unexpected, mode=mode)
+
+
+@dataclass(frozen=True)
+class CategorySchema:
+    """category 코드를 값으로 싣는 endpoint의 코드 표.
+
+    코드가 키 대신 값으로 오므로 키 검사만으로는 2021년 같은 코드 개편(T3H→TMP,
+    R06→PCP)을 못 잡는다. ``required``가 하나라도 없거나, 읽는 코드(``expected`` +
+    ``optional``)가 하나도 없으면 실패한다. 완결 응답(모든 행을 받음)에서 ``expected``
+    중 빠진 코드가 있으면 경고한다.
+    """
+
+    expected: tuple[str, ...]
+    optional: tuple[str, ...] = ()
+    required: tuple[str, ...] = ()
+
+    def known(self) -> frozenset[str]:
+        return frozenset((*self.expected, *self.optional, *self.required))
+
+
+def check_categories(
+    rows: list[Mapping[str, Any]],
+    endpoint: str,
+    schema: CategorySchema,
+    *,
+    complete: bool,
+    mode: SchemaDriftMode = "raise",
+) -> None:
+    """category 코드 집합으로 코드 체계 변경을 찾는다(행이 없으면 보지 않는다)."""
+
+    if not rows:
+        return
+    present = {str(row.get("category")) for row in rows if row.get("category") is not None}
+    label = f"{endpoint}#category"
+    unexpected = present - schema.known()
+    missing_required = tuple(code for code in schema.required if code not in present)
+    if missing_required or not present & schema.known():
+        codes = missing_required or tuple(sorted(schema.known()))
+        report_schema_drift(label, (("category_codes", codes),), unexpected, mode=mode)
+        return
+    missing_expected = tuple(code for code in schema.expected if code not in present)
+    if complete and missing_expected:
+        message = (
+            f"KMA {label} 완결 응답에 없는 category 코드: {', '.join(missing_expected)}"
+            + (f"; 처음 보는 코드: {', '.join(sorted(unexpected))}" if unexpected else "")
+        )
+        _emit_warning(message)
+
+
+# 초단기실황은 8개 category를 늘 보낸다(관측 결측도 행은 오고 값이 -998.9 등이다).
+# 기온 T1H는 now()의 핵심이라 단독으로도 필수다.
+NCST_CATEGORIES = CategorySchema(
+    expected=("T1H", "RN1", "UUU", "VVV", "REH", "PTY", "VEC", "WSD"),
+    required=("T1H",),
+)
+# 초단기예보(격자·해수욕장): 2026-12-02 실측 10개 + POP(실측에 새로 보임, 문서 밖).
+ULTRA_SRT_FCST_CATEGORIES = CategorySchema(
+    expected=("T1H", "RN1", "SKY", "UUU", "VVV", "REH", "PTY", "LGT", "VEC", "WSD"),
+    optional=("POP",),
+)
+# 단기예보(격자·해수욕장): 2026-12-02 실측 12개. 최저·최고기온(TMN·TMX)은 발표 시각과
+# 예보일에 따라 빠질 수 있어 경고 대상에서 뺀다.
+VILAGE_FCST_CATEGORIES = CategorySchema(
+    expected=(
+        "TMP", "UUU", "VVV", "VEC", "WSD", "SKY", "PTY", "POP", "WAV", "PCP", "REH", "SNO",
+    ),
+    optional=("TMN", "TMX"),
+)
+CATEGORY_SCHEMAS: dict[str, CategorySchema] = {
+    "getUltraSrtNcst": NCST_CATEGORIES,
+    "getUltraSrtFcst": ULTRA_SRT_FCST_CATEGORIES,
+    "getVilageFcst": VILAGE_FCST_CATEGORIES,
+    "BeachInfoservice/getUltraSrtFcstBeach": ULTRA_SRT_FCST_CATEGORIES,
+    "BeachInfoservice/getVilageFcstBeach": VILAGE_FCST_CATEGORIES,
+}
 
 
 def _days(prefix: str, suffixes: Iterable[str]) -> tuple[str, ...]:

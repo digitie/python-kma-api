@@ -26,8 +26,9 @@ from ._parsing import kma_value_or_none as _kma_value_or_none
 from ._ratelimit import AsyncTokenBucket
 from ._redact import credential_values, redact_exception
 from ._schema import (
-    EndpointSchema,
+    CATEGORY_SCHEMAS,
     SchemaDriftMode,
+    check_categories,
     check_schema_drift,
     validate_schema_drift_mode,
 )
@@ -56,24 +57,6 @@ SERVICE_NAME = "VilageFcstInfoService_2.0"
 #: turn a data.go.kr response that never reports itself as the last page into
 #: a clear error instead of an unbounded loop.
 _MAX_FETCH_PAGES = 20
-
-#: 초단기실황 ``now()``가 읽는 category 코드. 한두 category가 빠지는 것은 결측으로
-#: 보고, 읽는 코드가 하나도 없을 때만 코드 체계 변경으로 본다. 실황은 SKY를 보내지
-#: 않으므로(활용가이드: T1H·RN1·UUU·VVV·REH·PTY·VEC·WSD) SKY는 세지 않는다.
-_NCST_CATEGORY_SCHEMA = EndpointSchema(
-    expected={
-        "category_codes": (
-            WeatherCategory.CURRENT_TEMPERATURE.value,
-            WeatherCategory.HUMIDITY.value,
-            WeatherCategory.WIND_SPEED.value,
-            WeatherCategory.WIND_DIRECTION.value,
-            WeatherCategory.ONE_HOUR_RAIN.value,
-            WeatherCategory.PRECIPITATION_TYPE.value,
-        ),
-    },
-    optional={"other_codes": (WeatherCategory.SKY.value, "UUU", "VVV")},
-)
-
 
 @dataclass(frozen=True)
 class _KmaBody:
@@ -176,16 +159,8 @@ class KmaClient:
             ny=grid_y,
         )
         items = fetched.items
-        check_schema_drift(items, KmaEndpoint.ULTRA_SRT_NCST.value, mode=self.schema_drift)
+        self._check_drift(fetched, KmaEndpoint.ULTRA_SRT_NCST.value)
         by_category = {str(item.get("category")): item.get("obsrValue") for item in items}
-        if items:
-            # category 코드가 바뀌면 값이 조용히 None이 된다. 코드도 키처럼 본다.
-            check_schema_drift(
-                [by_category],
-                f"{KmaEndpoint.ULTRA_SRT_NCST.value}#category",
-                mode=self.schema_drift,
-                schema=_NCST_CATEGORY_SCHEMA,
-            )
         raw = {"items": items, "by_category": by_category}
 
         return WeatherSnapshot(
@@ -241,9 +216,7 @@ class KmaClient:
                 nx=grid_x,
                 ny=grid_y,
             )
-            check_schema_drift(
-                fetched.items, KmaEndpoint.ULTRA_SRT_FCST.value, mode=self.schema_drift
-            )
+            self._check_drift(fetched, KmaEndpoint.ULTRA_SRT_FCST.value)
             return [
                 _forecast_item(item, KmaEndpoint.ULTRA_SRT_FCST, metadata=fetched.metadata)
                 for item in fetched.items
@@ -279,9 +252,7 @@ class KmaClient:
                 nx=grid_x,
                 ny=grid_y,
             )
-            check_schema_drift(
-                fetched.items, KmaEndpoint.VILAGE_FCST.value, mode=self.schema_drift
-            )
+            self._check_drift(fetched, KmaEndpoint.VILAGE_FCST.value)
             return [
                 _forecast_item(item, KmaEndpoint.VILAGE_FCST, metadata=fetched.metadata)
                 for item in fetched.items
@@ -457,6 +428,21 @@ class KmaClient:
         except KmaError as exc:
             redact_exception(exc, self.service_key, *credential_values(params))
             raise exc from None
+
+    def _check_drift(self, fetched: _FetchedItems, endpoint: str) -> None:
+        """키 표와 category 코드 표로 형식 변경을 검사한다(경고 frame은 공개 메서드의 호출자)."""
+
+        check_schema_drift(fetched.items, endpoint, mode=self.schema_drift)
+        category_schema = CATEGORY_SCHEMAS.get(endpoint)
+        if category_schema is not None:
+            receipt = fetched.metadata.pagination
+            check_categories(
+                fetched.items,
+                endpoint,
+                category_schema,
+                complete=receipt is not None and receipt.complete,
+                mode=self.schema_drift,
+            )
 
     def _get_session(self) -> Any:
         self._ensure_open()

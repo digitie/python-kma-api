@@ -829,7 +829,7 @@ async def test_datagokr_beach_forecast_helper_builds_request_and_models_rows() -
                 "beachNum": "1",
                 "baseDate": "20220622",
                 "baseTime": "1230",
-                "category": "TMP",
+                "category": "T1H",
                 "fcstDate": "20220622",
                 "fcstTime": "1300",
                 "fcstValue": "25.1",
@@ -854,7 +854,7 @@ async def test_datagokr_beach_forecast_helper_builds_request_and_models_rows() -
     assert session.calls[0]["params"]["numOfRows"] == 1000
     assert session.calls[0]["params"]["beach_num"] == "1"
     assert rows[0].operation == "getUltraSrtFcstBeach"
-    assert rows[0].category is WeatherCategory.TEMPERATURE
+    assert rows[0].category is WeatherCategory.CURRENT_TEMPERATURE
     assert rows[0].value == 25.1
     assert rows[0].grid is not None
     assert rows[0].grid.nx == 51

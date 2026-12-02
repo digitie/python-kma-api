@@ -89,7 +89,9 @@ class KmaSchemaDriftError(KmaParseError):
         provider: str = "data.go.kr",
     ) -> None:
         missing = ", ".join(f"{field}({'|'.join(aliases)})" for field, aliases in missing_fields)
-        message = f"KMA {endpoint} 응답 형식 변경 의심: 모든 행에 키 없음 — {missing}"
+        message = (
+            f"KMA {endpoint} 응답 형식 변경 의심: 모든 행에 없음(키 또는 category 코드) — {missing}"
+        )
         if unexpected_keys:
             message += f"; 처음 보는 키: {', '.join(unexpected_keys)}"
         super().__init__(

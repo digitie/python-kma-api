@@ -1,5 +1,5 @@
 {
-  "_note": "2026-12-02 live 읽기 전용 GET 표본(공개 기상 자료). key_counts는 행마다 키가 나온 횟수, sample_row는 첫 행.",
+  "_note": "2026-12-02 live 읽기 전용 GET 표본(공개 기상 자료). key_counts는 행마다 키가 나온 횟수, sample_row는 첫 행. category_counts는 같은 날 별도 읽기 전용 호출로 센 category 코드별 행 수.",
   "endpoints": {
     "getUltraSrtNcst": {
       "method": "now",
@@ -19,6 +19,16 @@
         "nx": 60,
         "ny": 127,
         "obsrValue": "0"
+      },
+      "category_counts": {
+        "PTY": 1,
+        "REH": 1,
+        "RN1": 1,
+        "T1H": 1,
+        "UUU": 1,
+        "VEC": 1,
+        "VVV": 1,
+        "WSD": 1
       }
     },
     "getUltraSrtFcst": {
@@ -43,6 +53,19 @@
         "fcstValue": "0",
         "nx": 60,
         "ny": 127
+      },
+      "category_counts": {
+        "LGT": 6,
+        "POP": 6,
+        "PTY": 6,
+        "REH": 6,
+        "RN1": 6,
+        "SKY": 6,
+        "T1H": 6,
+        "UUU": 6,
+        "VEC": 6,
+        "VVV": 6,
+        "WSD": 6
       }
     },
     "getVilageFcst": {
@@ -67,6 +90,22 @@
         "fcstValue": "11",
         "nx": 60,
         "ny": 127
+      },
+      "category_counts": {
+        "PCP": 84,
+        "POP": 84,
+        "PTY": 84,
+        "REH": 84,
+        "SKY": 84,
+        "SNO": 84,
+        "TMN": 4,
+        "TMP": 84,
+        "TMX": 4,
+        "UUU": 84,
+        "VEC": 84,
+        "VVV": 84,
+        "WAV": 84,
+        "WSD": 84
       }
     },
     "MidFcstInfoService/getMidFcst": {
@@ -527,6 +566,19 @@
         "fcstValue": "0",
         "nx": 49,
         "ny": 124
+      },
+      "category_counts": {
+        "LGT": 6,
+        "POP": 6,
+        "PTY": 6,
+        "REH": 6,
+        "RN1": 6,
+        "SKY": 6,
+        "T1H": 6,
+        "UUU": 6,
+        "VEC": 6,
+        "VVV": 6,
+        "WSD": 6
       }
     },
     "BeachInfoservice/getVilageFcstBeach": {
@@ -553,6 +605,22 @@
         "fcstValue": "10",
         "nx": 49,
         "ny": 124
+      },
+      "category_counts": {
+        "PCP": 82,
+        "POP": 83,
+        "PTY": 83,
+        "REH": 82,
+        "SKY": 83,
+        "SNO": 82,
+        "TMN": 4,
+        "TMP": 83,
+        "TMX": 4,
+        "UUU": 83,
+        "VEC": 83,
+        "VVV": 83,
+        "WAV": 82,
+        "WSD": 83
       }
     },
     "BeachInfoservice/getWhBuoyBeach": {
