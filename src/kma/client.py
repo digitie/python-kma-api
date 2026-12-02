@@ -25,6 +25,12 @@ from ._parsing import kma_int_or_none as _kma_int_or_none
 from ._parsing import kma_value_or_none as _kma_value_or_none
 from ._ratelimit import AsyncTokenBucket
 from ._redact import credential_values, redact_exception
+from ._schema import (
+    EndpointSchema,
+    SchemaDriftMode,
+    check_schema_drift,
+    validate_schema_drift_mode,
+)
 from .codes import label_for, normalize_value, parse_amount
 from .enums import KmaEndpoint, WeatherCategory, coerce_category, enum_value
 from .exceptions import KmaError, KmaParseError
@@ -50,6 +56,23 @@ SERVICE_NAME = "VilageFcstInfoService_2.0"
 #: turn a data.go.kr response that never reports itself as the last page into
 #: a clear error instead of an unbounded loop.
 _MAX_FETCH_PAGES = 20
+
+#: 초단기실황 ``now()``가 읽는 category 코드. 한두 category가 빠지는 것은 결측으로
+#: 보고, 읽는 코드가 하나도 없을 때만 코드 체계 변경으로 본다. 실황은 SKY를 보내지
+#: 않으므로(활용가이드: T1H·RN1·UUU·VVV·REH·PTY·VEC·WSD) SKY는 세지 않는다.
+_NCST_CATEGORY_SCHEMA = EndpointSchema(
+    expected={
+        "category_codes": (
+            WeatherCategory.CURRENT_TEMPERATURE.value,
+            WeatherCategory.HUMIDITY.value,
+            WeatherCategory.WIND_SPEED.value,
+            WeatherCategory.WIND_DIRECTION.value,
+            WeatherCategory.ONE_HOUR_RAIN.value,
+            WeatherCategory.PRECIPITATION_TYPE.value,
+        ),
+    },
+    optional={"other_codes": (WeatherCategory.SKY.value, "UUU", "VVV")},
+)
 
 
 @dataclass(frozen=True)
@@ -78,8 +101,10 @@ class KmaClient:
         session: Any | None = None,
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
+        schema_drift: SchemaDriftMode = "raise",
     ) -> None:
         self.service_key = normalize_api_key(service_key, field_name="service_key")
+        self.schema_drift: SchemaDriftMode = validate_schema_drift_mode(schema_drift)
         self.timeout = timeout
         self.retries = retries
         self.base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
@@ -151,7 +176,16 @@ class KmaClient:
             ny=grid_y,
         )
         items = fetched.items
+        check_schema_drift(items, KmaEndpoint.ULTRA_SRT_NCST.value, mode=self.schema_drift)
         by_category = {str(item.get("category")): item.get("obsrValue") for item in items}
+        if items:
+            # category 코드가 바뀌면 값이 조용히 None이 된다. 코드도 키처럼 본다.
+            check_schema_drift(
+                [by_category],
+                f"{KmaEndpoint.ULTRA_SRT_NCST.value}#category",
+                mode=self.schema_drift,
+                schema=_NCST_CATEGORY_SCHEMA,
+            )
         raw = {"items": items, "by_category": by_category}
 
         return WeatherSnapshot(
@@ -207,6 +241,9 @@ class KmaClient:
                 nx=grid_x,
                 ny=grid_y,
             )
+            check_schema_drift(
+                fetched.items, KmaEndpoint.ULTRA_SRT_FCST.value, mode=self.schema_drift
+            )
             return [
                 _forecast_item(item, KmaEndpoint.ULTRA_SRT_FCST, metadata=fetched.metadata)
                 for item in fetched.items
@@ -241,6 +278,9 @@ class KmaClient:
                 base_time=base_time,
                 nx=grid_x,
                 ny=grid_y,
+            )
+            check_schema_drift(
+                fetched.items, KmaEndpoint.VILAGE_FCST.value, mode=self.schema_drift
             )
             return [
                 _forecast_item(item, KmaEndpoint.VILAGE_FCST, metadata=fetched.metadata)

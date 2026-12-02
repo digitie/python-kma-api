@@ -28,6 +28,7 @@ from ._parsing import int_or_none as _int_or_none
 from ._parsing import str_or_none as _str_or_none
 from ._ratelimit import AsyncTokenBucket
 from ._redact import credential_values, redact_debug, redact_exception
+from ._schema import SchemaDriftMode, check_schema_drift, validate_schema_drift_mode
 from .catalog import ApiCatalogEntry, api_catalog
 from .codes import label_for, normalize_value
 from .datagokr_catalog import (
@@ -105,11 +106,13 @@ class DataGoKrClient:
         session: Any | None = None,
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
+        schema_drift: SchemaDriftMode = "raise",
     ) -> None:
         if not service_key_param:
             raise ValueError("service_key_param is required")
         self.service_key = normalize_api_key(service_key, field_name="service_key")
         self.service_key_param = service_key_param.strip()
+        self.schema_drift: SchemaDriftMode = validate_schema_drift_mode(schema_drift)
         self.timeout = timeout
         self.retries = retries
         self.base_url = base_url.rstrip("/")
@@ -622,6 +625,7 @@ class DataGoKrClient:
             page_no=page_no,
             num_of_rows=num_of_rows,
         )
+        self._check_drift(fetched.items, f"{ASOS_DAILY_SERVICE}/getWthrDataList")
         return [_asos_daily_item(row, fetched.metadata) for row in fetched.items]
 
     async def asos_hourly_weather(
@@ -656,6 +660,7 @@ class DataGoKrClient:
             page_no=page_no,
             num_of_rows=num_of_rows,
         )
+        self._check_drift(fetched.items, f"{ASOS_HOURLY_SERVICE}/getWthrDataList")
         return [_asos_hourly_item(row, fetched.metadata) for row in fetched.items]
 
     async def weather_warning(
@@ -700,6 +705,7 @@ class DataGoKrClient:
             page_no=page_no,
             num_of_rows=num_of_rows,
         )
+        self._check_drift(fetched.items, f"{WTHR_WRN_SERVICE}/getWthrWrnList")
         return [_weather_warning_item(row, fetched.metadata) for row in fetched.items]
 
     async def forecast_message(
@@ -801,6 +807,7 @@ class DataGoKrClient:
                 page_no=page_no,
                 num_of_rows=num_of_rows,
             )
+            self._check_drift(fetched.items, f"{BEACH_INFO_SERVICE}/{BEACH_ULTRA_SRT_FCST}")
             return [
                 _beach_forecast_item(row, BEACH_ULTRA_SRT_FCST, metadata=fetched.metadata)
                 for row in fetched.items
@@ -842,6 +849,7 @@ class DataGoKrClient:
                 page_no=page_no,
                 num_of_rows=num_of_rows,
             )
+            self._check_drift(fetched.items, f"{BEACH_INFO_SERVICE}/{BEACH_VILAGE_FCST}")
             return [
                 _beach_forecast_item(row, BEACH_VILAGE_FCST, metadata=fetched.metadata)
                 for row in fetched.items
@@ -870,6 +878,7 @@ class DataGoKrClient:
                 page_no=page_no,
                 num_of_rows=num_of_rows,
             )
+            self._check_drift(fetched.items, f"{BEACH_INFO_SERVICE}/{BEACH_WAVE_HEIGHT}")
             return [_beach_wave_height(row, metadata=fetched.metadata) for row in fetched.items]
         except KmaError as exc:
             redact_exception(exc, self.service_key, *credential_values(None))
@@ -895,6 +904,7 @@ class DataGoKrClient:
                 page_no=page_no,
                 num_of_rows=num_of_rows,
             )
+            self._check_drift(fetched.items, f"{BEACH_INFO_SERVICE}/{BEACH_TIDE_INFO}")
             return [_beach_tide_item(row, metadata=fetched.metadata) for row in fetched.items]
         except KmaError as exc:
             redact_exception(exc, self.service_key, *credential_values(None))
@@ -924,6 +934,7 @@ class DataGoKrClient:
                 page_no=page_no,
                 num_of_rows=num_of_rows,
             )
+            self._check_drift(fetched.items, f"{BEACH_INFO_SERVICE}/{BEACH_SUN_INFO}")
             return [_beach_sun_time(row, metadata=fetched.metadata) for row in fetched.items]
         except KmaError as exc:
             redact_exception(exc, self.service_key, *credential_values(None))
@@ -949,6 +960,7 @@ class DataGoKrClient:
                 page_no=page_no,
                 num_of_rows=num_of_rows,
             )
+            self._check_drift(fetched.items, f"{BEACH_INFO_SERVICE}/{BEACH_WATER_TEMPERATURE}")
             return [
                 _beach_water_temperature(row, metadata=fetched.metadata) for row in fetched.items
             ]
@@ -1277,10 +1289,16 @@ class DataGoKrClient:
         # 실서버 MidFcstInfoService 응답 row는 요청의 tmFc를 에코하지 않으므로,
         # 요청에 실제로 사용한 해석된 tmFc를 item 폴백으로 전달한다.
         request_tm_fc = _str_or_none(params.get("tmFc"))
+        self._check_drift(fetched.items, f"{MID_FCST_SERVICE}/{operation}")
         return [
             _mid_forecast_item(row, operation, fetched.metadata, request_tm_fc=request_tm_fc)
             for row in fetched.items
         ]
+
+    def _check_drift(self, rows: list[Mapping[str, Any]], endpoint: str) -> None:
+        """타입 endpoint 응답의 형식 변경을 검사한다(raw 반환 메서드는 검사하지 않는다)."""
+
+        check_schema_drift(rows, endpoint, mode=self.schema_drift)
 
     def _get_session(self) -> Any:
         self._ensure_open()

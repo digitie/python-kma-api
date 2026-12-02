@@ -778,6 +778,19 @@ HTTP 200으로 오는 작은 표준 JSON/XML `23` 오류 envelope(16KiB 이하)�
 
 ---
 
+### 형식 변경 감지(schema drift)
+
+원천이 필드 이름을 바꾸면 `.get()`으로 읽는 값이 오류 없이 모두 `None`이 된다(2026-12 data.go.kr 휴게소
+표준데이터 사고). 그래서 타입 모델을 돌려주는 16개 endpoint(`KmaClient.now/forecast.short/forecast.vilage`,
+`DataGoKrClient`의 중기예보 4종·`weather_warning_list`·ASOS 2종·해수욕장 6종)는 응답마다
+`src/kma/_schema.py`의 "모델 필드 → 원천 alias" 표로 검사한다. 행이 1개 이상인데 원천이 늘 보내던 필드의
+alias가 **모든 행에서 키째로** 없으면 `KmaSchemaDriftError`(`KmaParseError` 하위, `failure_kind="parse"`,
+`retryable=False`)를 낸다. 값이 빈 것·일부 행에만 없는 희소 필드·새 키 추가는 실패가 아니다(새 키는 예외
+메시지에 이름만 싣는다). 초단기실황은 `now()`가 읽는 category 코드가 하나도 없을 때(코드 체계 변경)도
+같은 예외를 낸다. 중기예보는 발표 시각에 따라 일차 번호가 바뀌므로 `wf3Am`~`wf10` 같은 키 묶음 중 하나만
+있으면 된다. 기본은 실패이며 `KmaClient(..., schema_drift="warn")`/`DataGoKrClient(..., schema_drift="warn")`로
+`KmaSchemaDriftWarning` 경고만 받을 수 있다. `DataGoKrItem`을 돌려주는 raw 메서드와 APIHub는 검사하지 않는다.
+
 ## Pagination과 Cache Key
 
 ```python

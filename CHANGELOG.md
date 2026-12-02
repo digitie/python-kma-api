@@ -1,5 +1,11 @@
 # 변경 이력
 
+## 2026-12-02 — 형식 변경 감지
+
+- 타입 endpoint 16개가 응답마다 "모델 필드 → 원천 alias" 표로 형식 변경을 검사한다. 원천이 보내던 필드가 모든 행에서 키째로 사라지면 조용히 `None`을 채우지 않고 `KmaSchemaDriftError`(`KmaParseError` 하위, `retryable=False`)를 낸다. 값이 빈 것·희소 필드·새 키 추가는 실패가 아니다.
+- 초단기실황은 읽는 category 코드가 하나도 없으면(코드 체계 변경) 실패한다. 중기예보는 일차 번호가 바뀌는 키 묶음(`wf*`·`rnSt*`·`taMin*`·`taMax*`·`wh*`) 중 하나만 있으면 된다.
+- `KmaClient`/`DataGoKrClient`에 `schema_drift="raise"|"warn"`(기본 raise)을 더한다. 2026-12-02 실제 응답 표본 16개 endpoint를 `tests/data/`에 남겼다.
+
 ## 2026-11-30 — 중기예보 18시 1회 발표
 
 - data.go.kr 「기상청_중기예보 조회서비스」가 "2026.11.26. 이후 18시 1회 발표"로 바뀌었다. `latest_mid_fcst_base()`/`latest_mid_fcst_time()`은 2026-11-27부터 18시 발표만 고르고(그 전 낮에는 전날 18시), `cache_expire_at()`의 다음 발표도 같은 일정을 따른다. 2026-11-26까지는 기존 06·18시 2회 그대로다.

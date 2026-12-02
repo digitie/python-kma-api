@@ -70,3 +70,38 @@ class KmaParseError(KmaError):
 
 class KmaValidationError(KmaError):
     """grid 좌표, 날짜/시간 형식, dataset/operation 등 잘못된 입력값을 전달했을 때 발생합니다."""
+
+
+class KmaSchemaDriftError(KmaParseError):
+    """원천이 보내던 필드가 응답의 모든 행에서 통째로 사라졌을 때 발생합니다(형식 변경).
+
+    값이 빈 것(``""``/null)은 정상 결측이고, 키 자체가 한 행에도 없을 때만 형식
+    변경으로 본다. 메시지·속성에는 키 이름만 담고 값은 담지 않는다. 재시도해도
+    같은 결과이므로 ``retryable=False``다.
+    """
+
+    def __init__(
+        self,
+        endpoint: str,
+        missing_fields: tuple[tuple[str, tuple[str, ...]], ...],
+        unexpected_keys: tuple[str, ...] = (),
+        *,
+        provider: str = "data.go.kr",
+    ) -> None:
+        missing = ", ".join(f"{field}({'|'.join(aliases)})" for field, aliases in missing_fields)
+        message = f"KMA {endpoint} 응답 형식 변경 의심: 모든 행에 키 없음 — {missing}"
+        if unexpected_keys:
+            message += f"; 처음 보는 키: {', '.join(unexpected_keys)}"
+        super().__init__(
+            message,
+            provider=provider,
+            endpoint=endpoint,
+            failure_kind="parse",
+            retryable=False,
+        )
+        self.missing_fields = missing_fields
+        self.unexpected_keys = unexpected_keys
+
+
+class KmaSchemaDriftWarning(UserWarning):
+    """``schema_drift="warn"``일 때 형식 변경을 예외 대신 경고로 알립니다."""
