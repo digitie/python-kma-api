@@ -25,6 +25,13 @@ from ._parsing import kma_int_or_none as _kma_int_or_none
 from ._parsing import kma_value_or_none as _kma_value_or_none
 from ._ratelimit import AsyncTokenBucket
 from ._redact import credential_values, redact_exception
+from ._schema import (
+    CATEGORY_SCHEMAS,
+    SchemaDriftMode,
+    check_categories,
+    check_schema_drift,
+    validate_schema_drift_mode,
+)
 from .codes import label_for, normalize_value, parse_amount
 from .enums import KmaEndpoint, WeatherCategory, coerce_category, enum_value
 from .exceptions import KmaError, KmaParseError
@@ -50,7 +57,6 @@ SERVICE_NAME = "VilageFcstInfoService_2.0"
 #: turn a data.go.kr response that never reports itself as the last page into
 #: a clear error instead of an unbounded loop.
 _MAX_FETCH_PAGES = 20
-
 
 @dataclass(frozen=True)
 class _KmaBody:
@@ -78,8 +84,10 @@ class KmaClient:
         session: Any | None = None,
         max_rps: float = 5.0,
         rate_limiter: AsyncTokenBucket | None = None,
+        schema_drift: SchemaDriftMode = "raise",
     ) -> None:
         self.service_key = normalize_api_key(service_key, field_name="service_key")
+        self.schema_drift: SchemaDriftMode = validate_schema_drift_mode(schema_drift)
         self.timeout = timeout
         self.retries = retries
         self.base_url = (base_url or DEFAULT_BASE_URL).rstrip("/")
@@ -151,6 +159,7 @@ class KmaClient:
             ny=grid_y,
         )
         items = fetched.items
+        self._check_drift(fetched, KmaEndpoint.ULTRA_SRT_NCST.value)
         by_category = {str(item.get("category")): item.get("obsrValue") for item in items}
         raw = {"items": items, "by_category": by_category}
 
@@ -207,6 +216,7 @@ class KmaClient:
                 nx=grid_x,
                 ny=grid_y,
             )
+            self._check_drift(fetched, KmaEndpoint.ULTRA_SRT_FCST.value)
             return [
                 _forecast_item(item, KmaEndpoint.ULTRA_SRT_FCST, metadata=fetched.metadata)
                 for item in fetched.items
@@ -242,6 +252,7 @@ class KmaClient:
                 nx=grid_x,
                 ny=grid_y,
             )
+            self._check_drift(fetched, KmaEndpoint.VILAGE_FCST.value)
             return [
                 _forecast_item(item, KmaEndpoint.VILAGE_FCST, metadata=fetched.metadata)
                 for item in fetched.items
@@ -417,6 +428,21 @@ class KmaClient:
         except KmaError as exc:
             redact_exception(exc, self.service_key, *credential_values(params))
             raise exc from None
+
+    def _check_drift(self, fetched: _FetchedItems, endpoint: str) -> None:
+        """키 표와 category 코드 표로 형식 변경을 검사한다(경고 frame은 공개 메서드의 호출자)."""
+
+        check_schema_drift(fetched.items, endpoint, mode=self.schema_drift)
+        category_schema = CATEGORY_SCHEMAS.get(endpoint)
+        if category_schema is not None:
+            receipt = fetched.metadata.pagination
+            check_categories(
+                fetched.items,
+                endpoint,
+                category_schema,
+                complete=receipt is not None and receipt.complete,
+                mode=self.schema_drift,
+            )
 
     def _get_session(self) -> Any:
         self._ensure_open()

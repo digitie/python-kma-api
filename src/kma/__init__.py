@@ -37,6 +37,8 @@ from .exceptions import (
     KmaError,
     KmaParseError,
     KmaRequestError,
+    KmaSchemaDriftError,
+    KmaSchemaDriftWarning,
     KmaServerError,
 )
 from .grid import kma_grid_to_wgs84, to_grid, to_latlon, wgs84_to_kma_grid
@@ -102,6 +104,8 @@ __all__ = [
     "KmaEndpoint",
     "KmaError",
     "KmaParseError",
+    "KmaSchemaDriftError",
+    "KmaSchemaDriftWarning",
     "KmaRequestError",
     "KmaServerError",
     "KMA_DATA_GOKR_DATASETS",

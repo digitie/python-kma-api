@@ -550,6 +550,7 @@ async def test_mid_forecast_helpers_do_not_guess_reg_id_mapping() -> None:
                 "regId": "11B00000",
                 "tmFc": "202605010600",
                 "wf3Am": "맑음",
+                "rnSt3Am": "10",
             }
         )
     )
@@ -573,6 +574,7 @@ async def test_mid_forecast_helpers_can_select_latest_tm_fc() -> None:
                 "regId": "11B00000",
                 "tmFc": "202604301800",
                 "wf3Am": "맑음",
+                "rnSt3Am": "10",
             }
         )
     )
@@ -600,6 +602,7 @@ async def test_datagokr_mid_sea_forecast_helper() -> None:
                 "regId": "12A20000",
                 "tmFc": "202605010600",
                 "wf3Am": "맑음",
+                "wh3AAm": "0.5",
             }
         )
     )
@@ -627,17 +630,17 @@ async def test_mid_forecast_tm_fc_falls_back_to_request_value_when_row_omits_it(
         (
             lambda c: c.mid_land_forecast(reg_id="11B00000", tm_fc="202606120600"),
             "getMidLandFcst",
-            {"regId": "11B00000", "wf3Am": "맑음"},
+            {"regId": "11B00000", "wf3Am": "맑음", "rnSt3Am": "10"},
         ),
         (
             lambda c: c.mid_temperature_forecast(reg_id="11B10101", tm_fc="202606120600"),
             "getMidTa",
-            {"regId": "11B10101", "taMin3": "12"},
+            {"regId": "11B10101", "taMin3": "12", "taMax3": "20"},
         ),
         (
             lambda c: c.mid_sea_forecast(reg_id="12A20000", tm_fc="202606120600"),
             "getMidSeaFcst",
-            {"regId": "12A20000", "wf3Am": "맑음"},
+            {"regId": "12A20000", "wf3Am": "맑음", "wh3AAm": "0.5"},
         ),
     ]
     for call, operation, row in calls:
@@ -660,6 +663,7 @@ async def test_mid_forecast_tm_fc_prefers_response_row_value_over_request() -> N
                 "regId": "11B00000",
                 "tmFc": "202606111800",
                 "wf3Am": "맑음",
+                "rnSt3Am": "10",
             }
         )
     )
@@ -678,6 +682,7 @@ async def test_mid_forecast_tm_fc_fallback_handles_empty_row_value() -> None:
                 "regId": "11B00000",
                 "tmFc": "",
                 "wf3Am": "맑음",
+                "rnSt3Am": "10",
             }
         )
     )
@@ -690,7 +695,7 @@ async def test_mid_forecast_tm_fc_fallback_handles_empty_row_value() -> None:
 
 async def test_mid_forecast_tm_fc_fallback_matches_auto_resolved_request_value() -> None:
     # when= 자동 해석(tm_fc 생략) 경로에서도 요청 param과 item 폴백이 같은 값을 본다.
-    session = FakeSession(_payload({"regId": "11B00000", "wf3Am": "맑음"}))
+    session = FakeSession(_payload({"regId": "11B00000", "wf3Am": "맑음", "rnSt3Am": "10"}))
     client = DataGoKrClient("decoded-key", session=session)
 
     rows = await client.mid_land_forecast(
@@ -824,7 +829,7 @@ async def test_datagokr_beach_forecast_helper_builds_request_and_models_rows() -
                 "beachNum": "1",
                 "baseDate": "20220622",
                 "baseTime": "1230",
-                "category": "TMP",
+                "category": "T1H",
                 "fcstDate": "20220622",
                 "fcstTime": "1300",
                 "fcstValue": "25.1",
@@ -849,7 +854,7 @@ async def test_datagokr_beach_forecast_helper_builds_request_and_models_rows() -
     assert session.calls[0]["params"]["numOfRows"] == 1000
     assert session.calls[0]["params"]["beach_num"] == "1"
     assert rows[0].operation == "getUltraSrtFcstBeach"
-    assert rows[0].category is WeatherCategory.TEMPERATURE
+    assert rows[0].category is WeatherCategory.CURRENT_TEMPERATURE
     assert rows[0].value == 25.1
     assert rows[0].grid is not None
     assert rows[0].grid.nx == 51
