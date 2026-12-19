@@ -40,6 +40,7 @@ from .exceptions import (
     KmaSchemaDriftError,
     KmaSchemaDriftWarning,
     KmaServerError,
+    KmaValidationError,
 )
 from .grid import kma_grid_to_wgs84, to_grid, to_latlon, wgs84_to_kma_grid
 from .locations import GridPoint, LatLon, normalize_location
@@ -60,7 +61,7 @@ from .models import (
     WeatherSnapshot,
     WeatherWarningItem,
 )
-from .pagination import has_next_page, iter_pages, next_page_no
+from .pagination import PaginationLimitWarning, has_next_page, iter_pages, next_page_no
 from .time_utils import (
     base_available_at,
     cache_expire_at,
@@ -83,7 +84,6 @@ __all__ = [
     "ApiCatalogEntry",
     "AsosDailyItem",
     "AsosHourlyItem",
-    "ForecastService",
     "BeachForecastItem",
     "BeachSunTime",
     "BeachTideItem",
@@ -108,11 +108,13 @@ __all__ = [
     "KmaSchemaDriftWarning",
     "KmaRequestError",
     "KmaServerError",
+    "KmaValidationError",
     "KMA_DATA_GOKR_DATASETS",
     "KMA_MISSING_ABS_THRESHOLD",
     "LatLon",
     "MidForecastItem",
     "ObservedPrecipitationType",
+    "PaginationLimitWarning",
     "PaginationReceipt",
     "ResponseMetadata",
     "SENSITIVE_KEYS",

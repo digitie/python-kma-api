@@ -11,12 +11,12 @@ from datetime import date, datetime
 from os import PathLike
 from pathlib import Path
 from typing import Any, cast
-from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
 from .exceptions import KmaError
 from .metadata import redact_credentials_in_text
+from .time_utils import KST
 
 SENSITIVE_KEYS = {
     "authorization",
@@ -130,25 +130,31 @@ def save_fixture(
 ) -> Path:
     """디버그 실행 결과를 pytest replay용 fixture JSON 파일로 저장합니다."""
 
+    safe_function_name = _safe_fixture_dir_name(function_name)
     safe_case_name = slugify_case_name(case_name)
-    fixture_dir = Path(base_dir) / function_name
+    base_root = Path(base_dir).resolve()
+    fixture_dir = (base_root / safe_function_name).resolve()
+    if not fixture_dir.is_relative_to(base_root):
+        raise ValueError(f"Invalid function_name for fixture path: {function_name!r}")
     fixture_dir.mkdir(parents=True, exist_ok=True)
-    fixture_path = fixture_dir / f"{safe_case_name}.json"
+    fixture_path = (fixture_dir / f"{safe_case_name}.json").resolve()
+    if not fixture_path.is_relative_to(base_root):
+        raise ValueError(f"Invalid case_name for fixture path: {case_name!r}")
     if fixture_path.exists() and not overwrite:
         raise FileExistsError(f"Fixture already exists: {fixture_path}")
 
     fixture = {
         "name": safe_case_name,
-        "function": function_name,
+        "function": safe_function_name,
         "description": description,
         "input": redact_sensitive(jsonable(input_data)),
         "request": redact_sensitive(jsonable(request_data)),
         "response": redact_sensitive(jsonable(response_data)),
-        "parsed": jsonable(parsed_result),
-        "processed": jsonable(processed_result),
+        "parsed": redact_sensitive(jsonable(parsed_result)),
+        "processed": redact_sensitive(jsonable(processed_result)),
         "assertion": dict(assertion or DEFAULT_ASSERTION),
         "meta": {
-            "created_at": datetime.now(ZoneInfo("Asia/Seoul")).isoformat(),
+            "created_at": datetime.now(KST).isoformat(),
             "library_version": library_version,
             "source": "debug_ui",
         },
@@ -157,6 +163,23 @@ def save_fixture(
         json.dump(fixture, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
     return fixture_path
+
+
+def _safe_fixture_dir_name(value: str) -> str:
+    """`function_name`이 `base_dir` 밖으로 벗어나지 않도록 단일 디렉터리 이름으로 검증합니다."""
+
+    cleaned = value.strip()
+    if (
+        not cleaned
+        or cleaned in {".", ".."}
+        or "/" in cleaned
+        or "\\" in cleaned
+        or ":" in cleaned
+        or ".." in cleaned
+        or Path(cleaned).is_absolute()
+    ):
+        raise ValueError(f"Invalid function_name for fixture path: {value!r}")
+    return cleaned
 
 
 def slugify_case_name(value: str) -> str:

@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ._redact import credential_values, redact_exception
 from .apihub import (
     ApiHubAttachment,
     ApiHubClient,
@@ -18,7 +19,9 @@ from .apihub import (
     ApiHubImage,
     ApiHubResponse,
     ApiHubTextTable,
+    _check_apihub_result_code,
 )
+from .exceptions import KmaError
 
 APIHUB_ENDPOINTS: tuple[ApiHubEndpointSpec, ...] = (
     ApiHubEndpointSpec(
@@ -7409,8 +7412,16 @@ class ApiHubGeneratedClient(ApiHubClient):
         if params:
             request_params.update(params)
         if any(kind == "bare" for kind, _name in spec.query_parts):
-            return await self.request_query_parts(spec.path, spec.query_parts, request_params)
-        return await self.request_path(spec.path, request_params)
+            response = await self.request_query_parts(spec.path, spec.query_parts, request_params)
+        else:
+            response = await self.request_path(spec.path, request_params)
+        if spec.response_kind == "structured":
+            try:
+                _check_apihub_result_code(response, endpoint=spec.path)
+            except KmaError as exc:
+                redact_exception(exc, self.auth_key, *credential_values(request_params))
+                raise exc from None
+        return response
 
 
     async def text_endpoint(

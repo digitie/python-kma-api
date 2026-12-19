@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import csv
 import html
 import io
@@ -20,6 +21,7 @@ from ._credentials import APIHUB_ENV_NAMES, first_env_value, normalize_api_key
 from ._http import (
     NO_DATA_RESULT_CODE,
     build_async_client,
+    empty_kma_body,
     get_with_retries,
     raise_for_kma_http_error,
     raise_for_kma_network_error,
@@ -133,7 +135,7 @@ class ApiHubResponse:
 
     @cached_property
     def text(self) -> str:
-        return self.content.decode(_charset_from_content_type(self.content_type), errors="replace")
+        return _decode_apihub_bytes(self.content, self.content_type)
 
     def json(self) -> Any:
         try:
@@ -278,7 +280,9 @@ class ApiHubClient:
         }
         if params:
             request_params.update(params)
-        endpoint = f"/api/typ02/openApi/{service.strip('/')}/{operation.strip('/')}"
+        clean_service = _validate_path_segment(service, "service")
+        clean_operation = _validate_path_segment(operation, "operation")
+        endpoint = f"/api/typ02/openApi/{clean_service}/{clean_operation}"
         response = await self.request_path(endpoint, request_params)
         try:
             _check_apihub_result_code(response, endpoint=endpoint)
@@ -428,7 +432,9 @@ class ApiHubClient:
     ) -> AsyncIterator[Mapping[str, Any]]:
         """Asynchronously iterate paginated APIHub `open_api` response bodies."""
         try:
-            endpoint = f"/api/typ02/openApi/{service.strip('/')}/{operation.strip('/')}"
+            clean_service = _validate_path_segment(service, "service")
+            clean_operation = _validate_path_segment(operation, "operation")
+            endpoint = f"/api/typ02/openApi/{clean_service}/{clean_operation}"
 
             async def _fetch_page(page_no: int) -> Mapping[str, Any]:
                 response = await self.open_api(
@@ -623,7 +629,7 @@ def parse_apihub_text_table(text: str, delimiter: str | None = None) -> ApiHubTe
             continue
         if len(values) > len(headers):
             values = values[: len(headers) - 1] + [" ".join(values[len(headers) - 1 :])]
-        rows_list.append(dict(zip(headers, values)))
+        rows_list.append(dict(zip(headers, values, strict=False)))
     return ApiHubTextTable(headers, tuple(rows_list), comments, raw_lines)
 
 
@@ -699,11 +705,38 @@ def _validate_apihub_base_url(base_url: str) -> str:
     return clean
 
 
+_KOREAN_CHARSET_ALIASES = frozenset({"euc-kr", "euckr", "ks_c_5601-1987", "ksc5601"})
+
+
+def _normalize_charset(raw: str) -> str:
+    cleaned = raw.strip().strip("\"',;")
+    if not cleaned:
+        return "utf-8"
+    lowered = cleaned.lower()
+    if lowered in _KOREAN_CHARSET_ALIASES:
+        return "cp949"
+    try:
+        codecs.lookup(cleaned)
+    except LookupError:
+        return "utf-8"
+    return cleaned
+
+
 def _charset_from_content_type(content_type: str) -> str:
     match = re.search(r"charset=([^\s;]+)", content_type, re.I)
     if not match:
         return "utf-8"
-    return match.group(1).strip("\"'")
+    return _normalize_charset(match.group(1))
+
+
+def _decode_apihub_bytes(content: bytes, content_type: str) -> str:
+    match = re.search(r"charset=([^\s;]+)", content_type, re.I)
+    if match:
+        return content.decode(_normalize_charset(match.group(1)), errors="replace")
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError:
+        return content.decode("cp949", errors="replace")
 
 
 def _check_apihub_result_code(response: ApiHubResponse, *, endpoint: str) -> None:
@@ -775,10 +808,18 @@ def _debug_parse_apihub_response(response: ApiHubResponse, response_kind: str) -
 
 
 def _apihub_open_api_body(response: ApiHubResponse, *, endpoint: str) -> Mapping[str, Any]:
-    payload = response.json()
     try:
-        body = payload["response"]["body"]
-    except (KeyError, TypeError) as exc:
+        payload = response.json()
+    except KmaParseError:
+        if raise_for_kma_xml_error_body(
+            response.text,
+            provider="apihub",
+            endpoint=endpoint,
+            label="APIHub",
+        ):
+            return empty_kma_body()
+        raise
+    if not isinstance(payload, Mapping):
         raise KmaParseError(
             "APIHub response was not in the expected response/header/body shape",
             provider="apihub",
@@ -786,7 +827,30 @@ def _apihub_open_api_body(response: ApiHubResponse, *, endpoint: str) -> Mapping
             status_code=response.status_code,
             failure_kind="parse",
             retryable=False,
-        ) from exc
+        )
+    envelope = payload.get("response")
+    if not isinstance(envelope, Mapping):
+        raise KmaParseError(
+            "APIHub response was not in the expected response/header/body shape",
+            provider="apihub",
+            endpoint=endpoint,
+            status_code=response.status_code,
+            failure_kind="parse",
+            retryable=False,
+        )
+    header = envelope.get("header")
+    body = envelope.get("body")
+    if isinstance(header, Mapping) and str(header.get("resultCode", "")) == NO_DATA_RESULT_CODE:
+        return empty_kma_body(body if isinstance(body, Mapping) else None)
+    if "body" not in envelope:
+        raise KmaParseError(
+            "APIHub response was not in the expected response/header/body shape",
+            provider="apihub",
+            endpoint=endpoint,
+            status_code=response.status_code,
+            failure_kind="parse",
+            retryable=False,
+        )
     if not isinstance(body, Mapping):
         raise KmaParseError(
             "APIHub response body was not an object",
@@ -799,11 +863,31 @@ def _apihub_open_api_body(response: ApiHubResponse, *, endpoint: str) -> Mapping
     return body
 
 
+def _validate_path_segment(value: str, field_name: str) -> str:
+    clean = value.strip().strip("/")
+    if (
+        not clean
+        or clean in {".", ".."}
+        or ".." in clean
+        or any(ch in clean for ch in ("/", "\\", "?", "#"))
+        or any(ch.isspace() for ch in clean)
+    ):
+        raise ValueError(f"Invalid {field_name} path segment: {value!r}")
+    return clean
+
+
 def _normalize_apihub_path(path: str) -> str:
     parts = urlsplit(path)
-    clean = parts.path if parts.scheme or parts.netloc else path
+    if parts.scheme or parts.netloc:
+        clean = parts.path
+    else:
+        if "?" in path or "#" in path:
+            raise ValueError("APIHub path must not contain query or fragment")
+        clean = path
     if not clean.startswith("/api/"):
         raise ValueError("APIHub path must start with /api/")
+    if "\\" in clean or any(seg in {".", ".."} for seg in clean.split("/")):
+        raise ValueError("APIHub path must not contain path traversal segments")
     return clean
 
 

@@ -63,6 +63,8 @@ def to_grid(lat: float, lon: float) -> tuple[int, int]:
     validate_latlon(lat, lon)
     degrad, re, sn, sf, ro, olon = _project()
     ra = math.tan(math.pi * 0.25 + lat * degrad * 0.5)
+    if ra <= 0.0:
+        raise ValueError(f"Coordinates ({lat}, {lon}) are outside the KMA grid")
     ra = re * sf / (ra**sn)
     theta = lon * degrad - olon
     if theta > math.pi:

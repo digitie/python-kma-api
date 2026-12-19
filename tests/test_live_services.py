@@ -13,14 +13,20 @@ from kma import (
     ApiHubResponse,
     AsosDailyItem,
     AsosHourlyItem,
+    BeachForecastItem,
+    BeachSunTime,
+    BeachTideItem,
+    BeachWaterTemperature,
+    BeachWaveHeight,
     DataGoKrClient,
     ForecastItem,
     KmaClient,
     MidForecastItem,
     WeatherWarningItem,
+    pivot_forecast_items,
 )
 from kma.exceptions import KmaAuthError
-from kma.time_utils import latest_ultra_srt_ncst_base
+from kma.time_utils import KST, latest_ultra_srt_ncst_base, latest_vilage_base
 
 pytestmark = pytest.mark.integration
 
@@ -47,7 +53,7 @@ def _apihub_key() -> str | None:
 
 
 def _data_gokr_key() -> str | None:
-    return os.getenv("DATA_GO_KR_SERVICE_KEY") or os.getenv("DATA_GO_KR_SERVICE_KEY")
+    return os.getenv("DATA_GO_KR_SERVICE_KEY")
 
 
 def _items_from_body(body: Mapping[str, object]) -> list[Mapping[str, object]]:
@@ -261,7 +267,7 @@ async def test_live_data_gokr_asos_hourly_typed_model_shape() -> None:
 async def test_live_data_gokr_weather_warning_typed_model_shape() -> None:
     async with DataGoKrClient(_data_gokr_key() or "", timeout=30, retries=1) as client:
         # getWthrWrnList 는 현재 시각 기준 최근 6일 이내만 조회 가능하므로 실시간으로 범위를 잡는다.
-        now = datetime.now()
+        now = datetime.now(KST)
         from_tm_fc = (now - timedelta(days=3)).strftime("%Y%m%d")
         to_tm_fc = now.strftime("%Y%m%d")
 
@@ -362,3 +368,161 @@ async def test_live_kma_vilage_forecast_short_shape() -> None:
         assert all(item.nx == 60 and item.ny == 127 for item in items)
         assert items[0].metadata is not None
         assert items[0].forecast_at.tzinfo is not None  # KST aware
+
+
+@pytest.mark.skipif(not RUN_LIVE, reason="set KMA_RUN_LIVE=1 to call real servers")
+@pytest.mark.skipif(
+    not _data_gokr_key(),
+    reason="DATA_GO_KR_SERVICE_KEY is not set",
+)
+async def test_live_kma_vilage_forecast_and_timeline_shape() -> None:
+    async with KmaClient(_data_gokr_key() or "", timeout=30, retries=1) as client:
+        items = await client.forecast.vilage(nx=60, ny=127)
+        if not items:
+            # 직전 발표 시각 데이터가 아직 게시 중(NO_DATA)일 수 있어 3시간 이전 발표로 폴백한다.
+            items = await client.forecast.vilage(
+                nx=60,
+                ny=127,
+                when=datetime.now(KST) - timedelta(hours=3),
+            )
+
+        assert items
+        assert all(isinstance(item, ForecastItem) for item in items)
+        assert all(item.nx == 60 and item.ny == 127 for item in items)
+        meta = items[0].metadata
+        assert meta is not None
+        assert meta.endpoint == "getVilageFcst"
+        assert "serviceKey" not in meta.request_params
+        assert meta.pagination is not None
+        assert meta.pagination.page_count >= 1
+        assert meta.pagination.complete is True
+        pcp_items = [item for item in items if item.category == "PCP"]
+        assert pcp_items
+        assert all(item.value is None or isinstance(item.value, str) for item in pcp_items)
+
+        timeline = pivot_forecast_items(items)
+        assert timeline
+        assert timeline[0].forecast_at.tzinfo is not None
+
+
+@pytest.mark.skipif(not RUN_LIVE, reason="set KMA_RUN_LIVE=1 to call real servers")
+@pytest.mark.skipif(
+    not _data_gokr_key(),
+    reason="DATA_GO_KR_SERVICE_KEY is not set",
+)
+async def test_live_kma_version_shape() -> None:
+    async with KmaClient(_data_gokr_key() or "", timeout=30, retries=1) as client:
+        body = await client.version("ODAM", datetime.now(KST))
+
+        assert isinstance(body, Mapping)
+        assert "items" in body
+
+
+@pytest.mark.skipif(not RUN_LIVE, reason="set KMA_RUN_LIVE=1 to call real servers")
+@pytest.mark.skipif(
+    not _data_gokr_key(),
+    reason="DATA_GO_KR_SERVICE_KEY is not set",
+)
+async def test_live_data_gokr_mid_forecast_endpoints_shape() -> None:
+    async with DataGoKrClient(_data_gokr_key() or "", timeout=30, retries=1) as client:
+        try:
+            outlook = await client.mid_forecast(stn_id="108", num_of_rows=10)
+            temp = await client.mid_temperature_forecast(reg_id="11B10101", num_of_rows=10)
+            sea = await client.mid_sea_forecast(reg_id="12A20000", num_of_rows=10)
+        except KmaAuthError as exc:  # 서비스키 미구독 — docs/live-test-key-issues.md 참고
+            pytest.skip(f"MidFcstInfoService not authorized for this service key: {exc}")
+
+        for rows, expected_op in (
+            (outlook, "getMidFcst"),
+            (temp, "getMidTa"),
+            (sea, "getMidSeaFcst"),
+        ):
+            assert all(isinstance(row, MidForecastItem) for row in rows)
+            for row in rows:
+                assert row.operation == expected_op
+                assert row.metadata is not None
+                assert "serviceKey" not in row.metadata.request_params
+
+
+@pytest.mark.skipif(not RUN_LIVE, reason="set KMA_RUN_LIVE=1 to call real servers")
+@pytest.mark.skipif(
+    not _data_gokr_key(),
+    reason="DATA_GO_KR_SERVICE_KEY is not set",
+)
+async def test_live_data_gokr_beach_endpoints_shape() -> None:
+    now_kst = datetime.now(KST)
+    search_time = (now_kst - timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+    async with DataGoKrClient(_data_gokr_key() or "", timeout=30, retries=1) as client:
+        try:
+            ultra = await client.beach_ultra_short_forecast(beach_num=1, num_of_rows=100)
+            vilage = await client.beach_forecast(beach_num=1, num_of_rows=100)
+            wave = await client.beach_wave_height(
+                beach_num=1, search_time=search_time, num_of_rows=10
+            )
+            tide = await client.beach_tide_info(beach_num=1, base_date=now_kst, num_of_rows=10)
+            sun = await client.beach_sun_info(beach_num=1, base_date=now_kst, num_of_rows=10)
+            water = await client.beach_water_temperature(
+                beach_num=1, search_time=search_time, num_of_rows=10
+            )
+        except KmaAuthError as exc:  # 서비스키 미구독 — docs/live-test-key-issues.md 참고
+            pytest.skip(f"BeachInfoservice not authorized for this service key: {exc}")
+
+        assert all(isinstance(row, BeachForecastItem) for row in ultra)
+        assert all(isinstance(row, BeachForecastItem) for row in vilage)
+        assert all(isinstance(row, BeachWaveHeight) for row in wave)
+        assert all(isinstance(row, BeachTideItem) for row in tide)
+        assert all(isinstance(row, BeachSunTime) for row in sun)
+        assert all(isinstance(row, BeachWaterTemperature) for row in water)
+
+
+@pytest.mark.skipif(not RUN_LIVE, reason="set KMA_RUN_LIVE=1 to call real servers")
+@pytest.mark.skipif(
+    not _data_gokr_key(),
+    reason="DATA_GO_KR_SERVICE_KEY is not set",
+)
+async def test_live_data_gokr_iter_pages_shape() -> None:
+    now_kst = datetime.now(KST)
+    async with DataGoKrClient(_data_gokr_key() or "", timeout=30, retries=1) as client:
+        pages: list[Mapping[str, object]] = []
+        for candidate_when in (now_kst, now_kst - timedelta(hours=3)):
+            base_date, base_time = latest_vilage_base(candidate_when)
+            pages = [
+                body
+                async for body in client.iter_pages(
+                    "VilageFcstInfoService_2.0",
+                    "getVilageFcst",
+                    {
+                        "base_date": base_date,
+                        "base_time": base_time,
+                        "nx": 60,
+                        "ny": 127,
+                    },
+                    num_of_rows=10,
+                    max_pages=2,
+                )
+            ]
+            if len(pages) == 2:
+                break
+
+        assert len(pages) == 2
+        assert all(_items_from_body(page) for page in pages)
+
+
+@pytest.mark.skipif(not RUN_LIVE, reason="set KMA_RUN_LIVE=1 to call real servers")
+@pytest.mark.skipif(not _apihub_key(), reason="KMA_APIHUB_AUTH_KEY is not set")
+async def test_live_apihub_iter_pages_shape() -> None:
+    async with ApiHubClient(_apihub_key() or "", timeout=30, retries=1) as client:
+        pages = [
+            body
+            async for body in client.iter_pages(
+                "FcstZoneInfoService",
+                "getFcstZoneCd",
+                {"regId": "11A00101"},
+                data_type="JSON",
+                num_of_rows=1,
+                max_pages=2,
+            )
+        ]
+
+        assert len(pages) >= 1
+        assert "items" in pages[0]

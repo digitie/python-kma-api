@@ -1,4 +1,4 @@
-from typing import Callable
+from collections.abc import Callable
 
 from kma import GridPoint, LatLon
 from kma.grid import kma_grid_to_wgs84, to_grid, to_latlon, wgs84_to_kma_grid

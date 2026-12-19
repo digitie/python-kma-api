@@ -110,7 +110,6 @@ $env:DATA_GO_KR_SERVICE_KEY="발급받은_decoding_인증키"
 
 ```text
 DATA_GO_KR_SERVICE_KEY=<data.go.kr decoded serviceKey>
-DATA_GO_KR_SERVICE_KEY=<data.go.kr decoded serviceKey>
 KMA_APIHUB_AUTH_KEY=<APIHub authKey>
 ```
 
