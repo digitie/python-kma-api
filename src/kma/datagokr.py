@@ -122,10 +122,11 @@ class DataGoKrClient:
         rate_limiter: AsyncTokenBucket | None = None,
         schema_drift: SchemaDriftMode = "raise",
     ) -> None:
-        if not service_key_param:
+        cleaned_param = service_key_param.strip()
+        if not cleaned_param:
             raise ValueError("service_key_param is required")
         self.service_key = normalize_api_key(service_key, field_name="service_key")
-        self.service_key_param = service_key_param.strip()
+        self.service_key_param = cleaned_param
         self.schema_drift: SchemaDriftMode = validate_schema_drift_mode(schema_drift)
         self.timeout = timeout
         self.retries = retries
@@ -339,8 +340,8 @@ class DataGoKrClient:
         num_of_rows: int = 10,
     ) -> _DataGoKrBody:
         try:
-            clean_service = service.strip("/")
-            clean_operation = operation.strip("/")
+            clean_service = _validate_path_segment(service, "service")
+            clean_operation = _validate_path_segment(operation, "operation")
             endpoint = f"{clean_service}/{clean_operation}"
             request_params: dict[str, Any] = {
                 self.service_key_param: self.service_key,
@@ -1600,6 +1601,14 @@ def _items_from_body(body: Mapping[str, Any], *, endpoint: str) -> list[Mapping[
     if isinstance(raw_items, Mapping):
         return [raw_items]
     if isinstance(raw_items, list):
+        if any(not isinstance(item, Mapping) for item in raw_items):
+            raise KmaParseError(
+                "data.go.kr response body.items.item contained a non-object element",
+                provider="data.go.kr",
+                endpoint=endpoint,
+                failure_kind="parse",
+                retryable=False,
+            )
         return raw_items
     raise KmaParseError(
         "data.go.kr response body.items.item was not a list or object",
@@ -1718,17 +1727,26 @@ def _resolve_tm_fc(value: str | datetime | None, *, when: datetime | None) -> st
     return _format_tm_fc(value)
 
 
+def _validate_path_segment(value: str, field_name: str) -> str:
+    clean = value.strip().strip("/")
+    if (
+        not clean
+        or clean in {".", ".."}
+        or ".." in clean
+        or any(ch in clean for ch in ("/", "\\", "?", "#"))
+        or any(ch.isspace() for ch in clean)
+    ):
+        raise ValueError(f"Invalid {field_name} path segment: {value!r}")
+    return clean
+
+
 def _unwrap_data_gokr_payload(
     payload: Mapping[str, Any],
     *,
     endpoint: str,
     status_code: int,
 ) -> Mapping[str, Any]:
-    try:
-        envelope = payload["response"]
-        header = envelope["header"]
-        body = envelope.get("body", {})
-    except (KeyError, TypeError) as exc:
+    if not isinstance(payload, Mapping):
         raise KmaParseError(
             "data.go.kr response was not in the expected response/header/body shape",
             provider="data.go.kr",
@@ -1736,7 +1754,28 @@ def _unwrap_data_gokr_payload(
             status_code=status_code,
             failure_kind="parse",
             retryable=False,
-        ) from exc
+        )
+    envelope = payload.get("response")
+    if not isinstance(envelope, Mapping):
+        raise KmaParseError(
+            "data.go.kr response was not in the expected response/header/body shape",
+            provider="data.go.kr",
+            endpoint=endpoint,
+            status_code=status_code,
+            failure_kind="parse",
+            retryable=False,
+        )
+    header = envelope.get("header")
+    if not isinstance(header, Mapping):
+        raise KmaParseError(
+            "data.go.kr response was not in the expected response/header/body shape",
+            provider="data.go.kr",
+            endpoint=endpoint,
+            status_code=status_code,
+            failure_kind="parse",
+            retryable=False,
+        )
+    body = envelope.get("body", {})
 
     code = str(header.get("resultCode", ""))
     message = str(header.get("resultMsg", ""))

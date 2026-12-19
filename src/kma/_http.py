@@ -76,10 +76,15 @@ def _backoff_with_jitter(backoff_factor: float, attempt: int) -> float:
     return float(half + random.uniform(0, half))
 
 
+MAX_RETRY_AFTER_SECONDS = 60.0
+
+
 def _retry_after_seconds(response: httpx.Response) -> float | None:
     """Parse a ``Retry-After`` header (delay-seconds or HTTP-date) into seconds.
 
-    Returns ``None`` if the header is absent or unparseable.
+    Returns ``None`` if the header is absent or unparseable. Caps the returned
+    delay at ``MAX_RETRY_AFTER_SECONDS`` so a malicious or broken server cannot
+    hang retry sleeps indefinitely.
     """
 
     value = response.headers.get("Retry-After")
@@ -88,7 +93,9 @@ def _retry_after_seconds(response: httpx.Response) -> float | None:
     value = value.strip()
     try:
         seconds = float(value)
-        return max(0.0, seconds) if math.isfinite(seconds) else None
+        if not math.isfinite(seconds):
+            return None
+        return min(max(0.0, seconds), MAX_RETRY_AFTER_SECONDS)
     except ValueError:
         pass
     try:
@@ -97,7 +104,8 @@ def _retry_after_seconds(response: httpx.Response) -> float | None:
         return None
     if retry_date.tzinfo is None:
         retry_date = retry_date.replace(tzinfo=timezone.utc)
-    return max(0.0, (retry_date - datetime.now(timezone.utc)).total_seconds())
+    delta = (retry_date - datetime.now(timezone.utc)).total_seconds()
+    return min(max(0.0, delta), MAX_RETRY_AFTER_SECONDS)
 
 
 def raise_for_kma_result_code(
@@ -427,7 +435,9 @@ _CREDENTIAL_PARAMS = {"servicekey", "authkey"}
 
 
 def register_credential_param(name: str) -> None:
-    _CREDENTIAL_PARAMS.add(name.lower())
+    cleaned = name.strip().lower()
+    if cleaned:
+        _CREDENTIAL_PARAMS.add(cleaned)
 
 
 class _KeyLogFilter(logging.Filter):

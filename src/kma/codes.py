@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 from .enums import KmaEndpoint, WeatherCategory, enum_value
@@ -100,6 +101,8 @@ def normalize_value(category: str | WeatherCategory, value: object) -> str | flo
             number = float(raw)
         except ValueError:
             return raw
+        if not math.isfinite(number):
+            return None
         return number
     return raw
 

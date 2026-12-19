@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from typing import Any
@@ -82,8 +83,11 @@ def _int_from_body(body: Mapping[str, Any], key: str, *, default: int) -> int:
     except (TypeError, ValueError):
         pass
     try:
-        return int(float(raw))
-    except (TypeError, ValueError):
+        number = float(raw)
+        if not math.isfinite(number):
+            return default
+        return int(number)
+    except (TypeError, ValueError, OverflowError):
         return default
 
 

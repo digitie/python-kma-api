@@ -134,9 +134,7 @@ def _normalize_location_object(location: LocationInput) -> GridPoint:
     if isinstance(location, LatLon):
         return location.to_grid()
     if isinstance(location, Mapping):
-        has_latlon = ("lat" in location and "lon" in location) or (
-            "latitude" in location and "longitude" in location
-        )
+        has_latlon = any(key in location for key in ("lat", "lon", "latitude", "longitude"))
         has_grid = "nx" in location or "ny" in location
         if has_latlon and has_grid:
             raise ValueError("location mapping must not mix lat/lon and nx/ny")
@@ -144,4 +142,5 @@ def _normalize_location_object(location: LocationInput) -> GridPoint:
             return LatLon.from_mapping(location).to_grid()
         if has_grid:
             return GridPoint.from_mapping(location)
+        raise ValueError("location mapping must contain lat/lon or nx/ny")
     raise TypeError("location must be LatLon, GridPoint, or a mapping")

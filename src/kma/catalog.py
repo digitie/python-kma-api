@@ -261,7 +261,7 @@ _DATAGOKR_PARAM_SPECS: dict[tuple[str | None, str | None], _ParamSpec] = {
     ("MidFcstInfoService", "getMidSeaFcst"): (
         ("regId", "tmFc"),
         (),
-        {"regId": "11B00000"},
+        {"regId": "12A20000"},
     ),
     ("AsosDalyInfoService", "getWthrDataList"): (
         ("startDt", "endDt", "dataCd", "dateCd"),
@@ -279,14 +279,14 @@ _DATAGOKR_PARAM_SPECS: dict[tuple[str | None, str | None], _ParamSpec] = {
         {"stnId": "108"},
     ),
     ("TourStnInfoService1", "getTourStnVilageFcst1"): (
-        ("courseId", "currentDate", "hour"),
+        ("COURSE_ID", "CURRENT_DATE", "HOUR"),
         (),
-        {"courseId": "1"},
+        {"COURSE_ID": "1"},
     ),
     ("TourStnInfoService1", "getCityTourClmIdx1"): (
-        ("cityAreaId", "currentDate", "day"),
+        ("CITY_AREA_ID", "CURRENT_DATE", "DAY"),
         (),
-        {"cityAreaId": "1", "day": "0"},
+        {"CITY_AREA_ID": "1100000000", "DAY": "0"},
     ),
     ("VilageFcstMsgService", "getWthrSituation"): (
         ("stnId",),

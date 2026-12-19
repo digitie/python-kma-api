@@ -14,14 +14,17 @@ def float_or_none(value: object) -> float | None:
     if not text:
         return None
     try:
-        return float(text)
+        number = float(text)
     except ValueError:
         return None
+    if not math.isfinite(number):
+        return None
+    return number
 
 
 def int_or_none(value: object) -> int | None:
     number = float_or_none(value)
-    if number is None:
+    if number is None or not math.isfinite(number):
         return None
     return int(number)
 
