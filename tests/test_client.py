@@ -2,16 +2,14 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable
-from datetime import datetime, timezone
-from typing import Any, TypeVar
+from datetime import UTC, datetime
+from typing import Any
 
 from kma.client import KmaClient
 from kma.enums import WeatherCategory
 from kma.exceptions import KmaAuthError, KmaParseError, KmaRequestError, KmaServerError
 from kma.locations import GridPoint, LatLon
 from kma.time_utils import KST
-
-T = TypeVar("T", bound=BaseException)
 
 
 class FakeResponse:
@@ -96,7 +94,7 @@ class AsyncFakeSession:
         self.closed = True
 
 
-async def assert_raises(exc_type: type[T], func: Callable[[], object]) -> T:
+async def assert_raises[T: BaseException](exc_type: type[T], func: Callable[[], object]) -> T:
     try:
         result = func()
         if inspect.isawaitable(result):
@@ -414,7 +412,7 @@ async def test_version_converts_aware_datetime_to_kst() -> None:
     )
     client = KmaClient("decoded-key", session=session)
 
-    (await client.version("ODAM", datetime(2026, 4, 30, 5, 30, tzinfo=timezone.utc)))
+    (await client.version("ODAM", datetime(2026, 4, 30, 5, 30, tzinfo=UTC)))
 
     assert session.last_url is not None
     assert session.last_url.endswith("/getFcstVersion")

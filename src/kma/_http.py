@@ -9,7 +9,7 @@ import math
 import random
 import re
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any, NoReturn
 from xml.etree import ElementTree
@@ -103,8 +103,8 @@ def _retry_after_seconds(response: httpx.Response) -> float | None:
     except (TypeError, ValueError, IndexError):
         return None
     if retry_date.tzinfo is None:
-        retry_date = retry_date.replace(tzinfo=timezone.utc)
-    delta = (retry_date - datetime.now(timezone.utc)).total_seconds()
+        retry_date = retry_date.replace(tzinfo=UTC)
+    delta = (retry_date - datetime.now(UTC)).total_seconds()
     return min(max(0.0, delta), MAX_RETRY_AFTER_SECONDS)
 
 

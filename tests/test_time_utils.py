@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 from kma.time_utils import (
     KST,
@@ -114,7 +114,7 @@ def test_naive_datetime_is_interpreted_as_kst() -> None:
 
 
 def test_aware_datetime_is_converted_to_kst() -> None:
-    assert latest_ultra_srt_ncst_base(datetime(2026, 4, 30, 5, 45, tzinfo=timezone.utc)) == (
+    assert latest_ultra_srt_ncst_base(datetime(2026, 4, 30, 5, 45, tzinfo=UTC)) == (
         "20260430",
         "1400",
     )
