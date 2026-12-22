@@ -31,7 +31,7 @@ f:\dev\python-kma-api\
 └── docs/             # 아키텍처 ADR, journal, tasks 문서들
 ```
 
-Python 3.10 이상. 가상환경(`.venv`) 활성화 후 `pip install -e ".[dev]"`로 셋업합니다.
+Python 3.12 이상. 가상환경(`.venv`) 활성화 후 `pip install -e ".[dev]"`로 셋업합니다.
 
 ## 빠른 검증 명령
 

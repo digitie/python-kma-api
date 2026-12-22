@@ -37,7 +37,7 @@
 - 안정적으로 모델링한 endpoint는 초단기실황, 초단기예보, 단기예보, 예보버전입니다.
 - data.go.kr의 다른 KMA REST 서비스는 `DataGoKrClient`로 범용 호출합니다.
 - APIHub는 `ApiHubClient`로 `authKey` 기반 path 호출과 탐색 기능을 제공하고, `ApiHubGeneratedClient`로 공식 목록 endpoint의 함수형 래퍼를 제공합니다.
-- Python 지원 기준은 3.10 이상입니다.
+- Python 지원 기준은 3.12 이상입니다.
 - 런타임 의존성은 `httpx`입니다 (ADR-001).
 - 기본 테스트는 실제 KMA 네트워크 호출 없이 동작해야 합니다.
 

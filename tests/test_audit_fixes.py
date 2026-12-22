@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from pathlib import Path
 from typing import Any
@@ -212,7 +212,7 @@ def test_retry_after_seconds_is_capped() -> None:
     resp_huge = httpx.Response(429, headers={"Retry-After": "999999"}, request=req)
     assert _retry_after_seconds(resp_huge) == MAX_RETRY_AFTER_SECONDS
 
-    far_future = format_datetime(datetime.now(timezone.utc) + timedelta(days=30), usegmt=True)
+    far_future = format_datetime(datetime.now(UTC) + timedelta(days=30), usegmt=True)
     resp_date = httpx.Response(429, headers={"Retry-After": far_future}, request=req)
     assert _retry_after_seconds(resp_date) == MAX_RETRY_AFTER_SECONDS
 

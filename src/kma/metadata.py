@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
@@ -62,7 +62,7 @@ class ResponseMetadata(BaseModel):
     service_name: str
     endpoint: str
     request_params: dict[str, Any] = Field(default_factory=dict)
-    collected_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    collected_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     base_date: str | None = None
     base_time: str | None = None
     reference_time: datetime | None = None
@@ -149,7 +149,7 @@ def make_response_metadata(
         service_name=service_name,
         endpoint=endpoint,
         request_params=sanitize_request_params(request_params or {}),
-        collected_at=collected_at or datetime.now(timezone.utc),
+        collected_at=collected_at or datetime.now(UTC),
         base_date=base_date,
         base_time=base_time,
         reference_time=reference_time,

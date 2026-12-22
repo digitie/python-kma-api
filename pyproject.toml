@@ -7,7 +7,7 @@ name = "python-kma-api"
 version = "0.1.0"
 description = "Python helper library for the Korea Meteorological Administration public weather APIs."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 license = {text = "GPL-3.0-or-later"}
 authors = [
   {name = "digitie"}
@@ -18,10 +18,7 @@ classifiers = [
   "Intended Audience :: Developers",
   "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
-  "Programming Language :: Python :: 3.13",
   "Typing :: Typed",
 ]
 dependencies = [
@@ -53,13 +50,17 @@ kma = ["py.typed"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
+[tool.ruff.lint.per-file-ignores]
+# StrEnum으로 바꾸면 str(값)이 "이름"에서 "값"으로 바뀐다. 공개 동작이라 그대로 둔다.
+"src/kma/enums.py" = ["UP042"]
+
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 strict = true
 warn_unused_ignores = true
 
