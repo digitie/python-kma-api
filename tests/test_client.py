@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kma.client import KmaClient
@@ -193,6 +193,27 @@ async def test_now_pivots_observed_items() -> None:
     assert session.last_params["base_date"] == "20260430"
     assert session.last_params["base_time"] == "1400"
     assert session.last_params["dataType"] == "JSON"
+
+
+async def test_now_asks_once_and_does_not_fall_back_when_base_is_not_published() -> None:
+    """15분이 지나도 자료가 없으면 빈 결과다. 직전 시각은 호출자가 ``when``으로 정한다."""
+    session = FakeSession(_error_payload("03", "NO_DATA"))
+    client = KmaClient("decoded-key", session=session)
+    when = datetime(2026, 5, 1, 0, 20, tzinfo=KST)
+
+    snapshot = await client.now(nx=60, ny=127, when=when)
+
+    assert [(c["params"]["base_date"], c["params"]["base_time"]) for c in session.calls] == [
+        ("20260501", "0000")
+    ]
+    assert snapshot.raw["items"] == []
+    assert snapshot.temperature is None
+    assert snapshot.observed_at.isoformat() == "2026-05-01T00:00:00+09:00"
+
+    await client.now(nx=60, ny=127, when=when - timedelta(hours=1))
+    assert session.last_params is not None
+    assert session.last_params["base_date"] == "20260430"
+    assert session.last_params["base_time"] == "2300"
 
 
 async def test_forecast_service_matches_krheritage_style_facade() -> None:

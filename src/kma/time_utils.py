@@ -17,7 +17,9 @@ MID_FCST_PUBLISH_HOURS = (18,)
 MID_FCST_LEGACY_PUBLISH_HOURS = (6, 18)
 #: 18시 1회 발표만 있는 첫 날짜(KST).
 MID_FCST_SINGLE_ISSUE_SINCE = date(2026, 11, 27)
-ULTRA_SRT_NCST_DELAY = timedelta(minutes=40)
+# 제공처 가이드는 10분 뒤부터 제공한다고 적는다. 5분을 더 둔다. 늦게 올라온 시각은 빈 결과로
+# 오고 ``KmaClient.now()``는 직전 시각으로 물러나지 않는다(호출자가 ``when``으로 정한다).
+ULTRA_SRT_NCST_DELAY = timedelta(minutes=15)
 ULTRA_SRT_FCST_DELAY = timedelta(minutes=15)
 VILAGE_FCST_DELAY = timedelta(minutes=10)
 MID_FCST_DELAY = timedelta(minutes=10)

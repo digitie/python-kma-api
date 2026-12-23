@@ -57,7 +57,7 @@ URL 문자열에 직접 붙여야 하는 디버깅 상황에서는 Encoding 키�
 |---|---|
 | public method | `KmaClient.now()` |
 | 발표시각 | 매시 정각 `HH00` |
-| 조회 가능 | 발표 후 약 40분 |
+| 조회 가능 | 발표 후 약 15분(제공처 가이드는 10분) |
 | 시간 필드 | `baseDate`, `baseTime` |
 | 값 필드 | `obsrValue` |
 | 반환 모델 | `WeatherSnapshot` |
@@ -150,7 +150,7 @@ URL 문자열에 직접 붙여야 하는 디버깅 상황에서는 Encoding 키�
 ### 초단기실황
 
 ```python
-cutoff = now_kst - timedelta(minutes=40)
+cutoff = now_kst - timedelta(minutes=15)
 base_time = cutoff.replace(minute=0, second=0, microsecond=0)
 ```
 
@@ -158,8 +158,19 @@ base_time = cutoff.replace(minute=0, second=0, microsecond=0)
 
 | 현재 KST | 선택 base |
 |---|---|
-| `2026-04-30 14:35` | `20260430 1300` |
-| `2026-04-30 14:45` | `20260430 1400` |
+| `2026-04-30 14:14` | `20260430 1300` |
+| `2026-04-30 14:15` | `20260430 1400` |
+
+자료가 15분보다 늦게 올라오면 `now()`는 값이 없는 `WeatherSnapshot`을 돌려줍니다. 오류를 내거나
+직전 시각을 다시 조회하지 않습니다. 직전 시각이 필요하면 호출자가 한 시간 앞의 `when`을 넘깁니다.
+
+```python
+snapshot = await client.now(nx=60, ny=127, when=when)
+if not snapshot.raw["items"]:
+    snapshot = await client.now(nx=60, ny=127, when=when - timedelta(hours=1))
+```
+
+여러 격자를 도는 프로그램은 이 재조회가 호출 수를 두 배로 만들 수 있으니 한 번에 허용할 횟수를 정합니다.
 
 ### 초단기예보
 
