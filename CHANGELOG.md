@@ -1,5 +1,10 @@
 # 변경 이력
 
+## 2026-12-23 — 초단기실황을 15분 뒤부터 조회
+
+- `ULTRA_SRT_NCST_DELAY`를 40분에서 15분으로 줄였다. `KmaClient.now()`·`latest_ultra_srt_ncst_base()`·`base_available_at()`·`cache_expire_at()`이 모두 이 값을 따른다. `HH:15`~`HH:39`에 부르면 이제 한 시간 앞이 아니라 그 시각의 관측을 고른다.
+- 자료가 아직 없으면 전과 같이 빈 `WeatherSnapshot`이다. 한 번만 조회하고 직전 시각으로 물러나지 않는다. 필요하면 호출자가 한 시간 앞의 `when`을 넘긴다(`kma-api.md` 5절).
+
 ## 2026-12-22 — Python 3.12 통일
 
 - Python 기준을 3.12로 올렸다(`requires-python >=3.12`). 쓰는 앱이 모두 3.12다. CI도 3.12 하나로 돌린다. 공개 API와 해석 결과는 그대로다.

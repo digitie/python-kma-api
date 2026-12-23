@@ -15,14 +15,32 @@ from kma.time_utils import (
 )
 
 
-def test_latest_ultra_srt_ncst_base_waits_until_40_minutes() -> None:
-    assert latest_ultra_srt_ncst_base(datetime(2026, 4, 30, 14, 35, tzinfo=KST)) == (
+def test_latest_ultra_srt_ncst_base_waits_until_15_minutes() -> None:
+    assert latest_ultra_srt_ncst_base(datetime(2026, 4, 30, 14, 14, 59, tzinfo=KST)) == (
         "20260430",
         "1300",
     )
-    assert latest_ultra_srt_ncst_base(datetime(2026, 4, 30, 14, 45, tzinfo=KST)) == (
+    assert latest_ultra_srt_ncst_base(datetime(2026, 4, 30, 14, 15, tzinfo=KST)) == (
         "20260430",
         "1400",
+    )
+    # 자정 직후에는 전날 마지막 시각을 고른다.
+    assert latest_ultra_srt_ncst_base(datetime(2026, 5, 1, 0, 14, tzinfo=KST)) == (
+        "20260430",
+        "2300",
+    )
+    assert latest_ultra_srt_ncst_base(datetime(2026, 5, 1, 0, 15, tzinfo=KST)) == (
+        "20260501",
+        "0000",
+    )
+
+
+def test_ultra_srt_ncst_availability_and_cache_follow_the_15_minute_delay() -> None:
+    assert base_available_at("getUltraSrtNcst", "20260430", "1400").isoformat() == (
+        "2026-04-30T14:15:00+09:00"
+    )
+    assert cache_expire_at("getUltraSrtNcst", "20260430", "1400").isoformat() == (
+        "2026-04-30T15:15:00+09:00"
     )
 
 
